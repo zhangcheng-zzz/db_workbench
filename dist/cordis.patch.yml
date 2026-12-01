@@ -1,0 +1,8 @@
+# dsh-db: MySQL / Redis 数据库查询工作台
+- insert:
+    - id: dsh-db
+      name: 'dsh-db'
+      config:
+        maxRows: 500
+        queryTimeoutMs: 20000
+        connectTimeoutMs: 8000
