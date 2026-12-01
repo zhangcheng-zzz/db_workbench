@@ -3,7 +3,7 @@ import net from "node:net";
 import path from "node:path";
 import tls from "node:tls";
 import { fileURLToPath } from "node:url";
-import mysql from "mysql2/promise";
+import mysql, { escapeId } from "mysql2/promise";
 
 const name = "dsh-db";
 const inject = ["tools"];
@@ -318,7 +318,7 @@ async function runRedisCommand(connection, commandText, options) {
   }
 }
 
-async function runMysqlQuery(connection, sql, options) {
+async function runMysqlQuery(connection, sql, options, params) {
   const statement = String(sql ?? "").trim();
   if (!statement) throw new DbError("SQL 不能为空", 422);
   let conn;
@@ -342,7 +342,7 @@ async function runMysqlQuery(connection, sql, options) {
   }
   const started = Date.now();
   try {
-    const [rows, fields] = await conn.query({ sql: statement, timeout: options.queryTimeoutMs });
+    const [rows, fields] = await conn.query({ sql: statement, values: params, timeout: options.queryTimeoutMs });
     if (Array.isArray(fields)) {
       const columns = fields.map((field) => field.name);
       const truncated = rows.length > options.maxRows;
@@ -381,6 +381,12 @@ function createService(options) {
   const findConnection = (data, id) => {
     const connection = data.connections.find((item) => item.id === String(id));
     if (!connection) throw new DbError(`未找到连接：${id}`, 404);
+    return connection;
+  };
+  const loadMysqlConnection = async (id) => {
+    const data = await loadConfig(settings.file);
+    const connection = findConnection(data, id);
+    if (connection.type !== "mysql") throw new DbError("该连接不是 MySQL 连接", 422);
     return connection;
   };
 
@@ -429,6 +435,59 @@ function createService(options) {
       const connection = findConnection(data, payload.connectionId);
       if (connection.type !== "redis") throw new DbError("该连接不是 Redis 连接", 422);
       return runRedisCommand(connection, payload.command, settings);
+    },
+    async mysqlDatabases(payload = {}) {
+      const connection = await loadMysqlConnection(payload.connectionId);
+      const result = await runMysqlQuery(connection, "SHOW DATABASES", settings);
+      const databases = (result.rows || [])
+        .map((row) => String(row.Database ?? Object.values(row)[0] ?? ""))
+        .filter(Boolean);
+      return { databases };
+    },
+    async mysqlTables(payload = {}) {
+      const database = cleanText(payload.database, 120);
+      if (!database) throw new DbError("缺少数据库名", 422);
+      const connection = await loadMysqlConnection(payload.connectionId);
+      const sql = "SELECT TABLE_NAME AS name, TABLE_TYPE AS type, TABLE_ROWS AS rowEstimate, TABLE_COMMENT AS comment FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? ORDER BY TABLE_NAME";
+      const result = await runMysqlQuery(connection, sql, settings, [database]);
+      const tables = (result.rows || []).map((row) => {
+        const type = String(row.type ?? "");
+        return {
+          name: String(row.name ?? ""),
+          type,
+          kind: type.toUpperCase().includes("VIEW") ? "view" : "table",
+          rows: row.rowEstimate === null || row.rowEstimate === undefined ? null : Number(row.rowEstimate),
+          comment: String(row.comment ?? "")
+        };
+      });
+      return { database, tables };
+    },
+    async mysqlColumns(payload = {}) {
+      const database = cleanText(payload.database, 120);
+      const table = cleanText(payload.table, 160);
+      if (!database || !table) throw new DbError("缺少数据库名或表名", 422);
+      const connection = await loadMysqlConnection(payload.connectionId);
+      const sql = "SELECT COLUMN_NAME AS name, COLUMN_TYPE AS type, IS_NULLABLE AS nullable, COLUMN_KEY AS keyType, COLUMN_DEFAULT AS defaultValue, COLUMN_COMMENT AS comment FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? ORDER BY ORDINAL_POSITION";
+      const result = await runMysqlQuery(connection, sql, settings, [database, table]);
+      const columns = (result.rows || []).map((row) => ({
+        name: String(row.name ?? ""),
+        type: String(row.type ?? ""),
+        nullable: String(row.nullable ?? ""),
+        key: String(row.keyType ?? ""),
+        defaultValue: row.defaultValue === null || row.defaultValue === undefined ? null : String(row.defaultValue),
+        comment: String(row.comment ?? "")
+      }));
+      return { database, table, columns };
+    },
+    async mysqlPreview(payload = {}) {
+      const database = cleanText(payload.database, 120);
+      const table = cleanText(payload.table, 160);
+      if (!database || !table) throw new DbError("缺少数据库名或表名", 422);
+      const limit = clampInteger(payload.limit, 100, 1, settings.maxRows);
+      const connection = await loadMysqlConnection(payload.connectionId);
+      const sql = `SELECT * FROM ${escapeId(database)}.${escapeId(table)} LIMIT ${limit}`;
+      const result = await runMysqlQuery(connection, sql, settings);
+      return { database, table, ...result };
     }
   };
 }
@@ -446,6 +505,14 @@ function createRpc(service) {
         return service.test(args);
       case "mysql.query":
         return service.mysqlQuery(args);
+      case "mysql.databases":
+        return service.mysqlDatabases(args);
+      case "mysql.tables":
+        return service.mysqlTables(args);
+      case "mysql.columns":
+        return service.mysqlColumns(args);
+      case "mysql.preview":
+        return service.mysqlPreview(args);
       case "redis.command":
         return service.redisCommand(args);
       default:

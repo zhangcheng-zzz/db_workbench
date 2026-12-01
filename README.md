@@ -12,7 +12,7 @@ MySQL / Redis 数据库查询工作台插件，为 DeepSeek Harness（DSH）提�
 
 - 以 **dsh-better-sidebar 侧边栏 Tab** 形式接入:在侧栏「+」(新建标签)里选择「数据库工作台」打开,和 Git/文件树等页面并列。
 - 一个工作台同时管理 **MySQL** 与 **Redis** 连接。
-- 侧边栏「数据库工作台」入口，右侧抽屉面板，可拖拽调整宽度。
+- **对象浏览器**:左侧列出数据库,选中后查看表 / 视图,点表查看结构(列定义)与前 100 行数据。
 - 在界面中 **新增 / 编辑 / 删除 / 测试** 连接，改动写回本地 JSON。
 - **MySQL**：输入单条 SQL 执行，表格展示列与行，超过 `maxRows` 自动截断。
 - **Redis**：输入命令（空格分隔、支持引号），展示原始响应。
@@ -100,7 +100,7 @@ cp db-connections.example.json db-connections.json
 ### RPC
 
 工作台与宿主之间通过 `POST /api/d-db/rpc` 通信，`method` 支持：
-`connections.list` / `connections.save` / `connections.delete` / `connections.test` / `mysql.query` / `redis.command`。
+`connections.list` / `connections.save` / `connections.delete` / `connections.test` / `mysql.query` / `mysql.databases` / `mysql.tables` / `mysql.columns` / `mysql.preview` / `redis.command`。
 
 ### 安全说明
 
@@ -121,7 +121,7 @@ npm test
 
 ## English
 
-A MySQL / Redis query workbench plugin for DeepSeek Harness (DSH): a sidebar entry plus a right-side panel to manage connections and run SQL / Redis commands, with connection config stored in a local JSON file under the plugin folder.
+A MySQL / Redis query workbench plugin for DeepSeek Harness (DSH), delivered as a dsh-better-sidebar tab: browse the schema, run SQL / Redis commands, with connection config stored in a local JSON file under the plugin folder.
 
 ### Features
 
@@ -129,6 +129,7 @@ A MySQL / Redis query workbench plugin for DeepSeek Harness (DSH): a sidebar ent
 - Manage **MySQL** and **Redis** connections in one workbench.
 - Add / edit / delete / test connections in the UI; changes persist to the local JSON file.
 - **MySQL**: run a single SQL statement, show rows in a table, truncate beyond `maxRows`.
+- **Schema browser**: database list on the left; pick a database to list tables / views; click a table to see its columns and first 100 rows.
 - **Redis**: run a command (whitespace separated, quotes supported) and show the raw reply.
 - Registers tools for the model/agent to call.
 
@@ -162,7 +163,7 @@ Schema: `{ "connections": [ ... ] }`. `type` is `mysql` or `redis`; `id` default
 
 ### RPC
 
-`POST /api/d-db/rpc` with methods `connections.list|save|delete|test`, `mysql.query`, `redis.command`.
+`POST /api/d-db/rpc` with methods `connections.list|save|delete|test`, `mysql.query`, `mysql.databases|tables|columns|preview`, `redis.command`.
 
 ### Security
 

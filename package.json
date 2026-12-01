@@ -1,6 +1,6 @@
 {
   "name": "dsh-db",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "MySQL / Redis 数据库查询工作台：界面保存连接、执行 SQL 与 Redis 命令。连接配置存于插件目录下的本地 JSON 文件。",
   "type": "module",
   "main": "dist/index.js",
