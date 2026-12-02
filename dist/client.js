@@ -84,6 +84,10 @@ var CSS = [
   ".ddb-menu{position:absolute;right:0;top:calc(100% + 6px);z-index:40;min-width:150px;padding:5px;border-radius:12px;background:var(--ddb-panel);box-shadow:var(--ddb-shadow);display:grid;gap:2px}",
   ".ddb-menu-item{display:flex;align-items:center;width:100%;min-height:30px;padding:6px 10px;border:0;border-radius:8px;background:transparent;color:var(--ddb-text);cursor:pointer;font:inherit;font-size:13px;text-align:left}.ddb-menu-item:hover{background:var(--ddb-hover)}.ddb-menu-item.danger{color:var(--ddb-danger)}.ddb-menu-item.danger:hover{background:var(--ddb-danger-weak)}.ddb-menu-item:disabled{opacity:.45;cursor:not-allowed;background:transparent}",
   ".ddb-menu-sep{height:1px;margin:3px 6px;background:var(--ddb-line)}",
+  ".ddb-pager{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:10px}",
+  ".ddb-pager-left,.ddb-pager-right{display:flex;align-items:center;gap:8px;flex-wrap:wrap}",
+  ".ddb-pager-info{color:var(--ddb-muted);font-size:12px}",
+  ".ddb-page-size{width:auto;min-height:30px;padding:3px 26px 3px 8px;font-size:12px;background:var(--ddb-field)}",
   ".ddb-card-title{display:flex;align-items:center;gap:6px;min-width:0;flex:1}",
   ".ddb-db-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ddb-muted);font-size:12px;font-weight:500}",
   "@container(max-width:470px){.ddb-head{flex-wrap:wrap}.ddb-head-actions{order:3;width:100%;justify-content:flex-end}.ddb-conn-select{flex:1 1 auto;max-width:none}}"
@@ -209,7 +213,9 @@ function createWorkspace(onRequestClose, ctx) {
     tables: [],
     tablesLoading: false,
     tablesError: "",
-    tableDetail: null
+    tableDetail: null,
+    resultPage: 1,
+    resultPageSize: 100
   };
 
   function toast(message, isError) {
@@ -275,11 +281,25 @@ function createWorkspace(onRequestClose, ctx) {
     var data = result.data || {};
     if (result.type === "mysql") {
       if (data.kind === "rows") {
-        resultMeta.append(document.createTextNode("MySQL · "), node("strong", "", String(data.rowCount)), document.createTextNode(" 行 · 耗时 " + shortMs(data.durationMs) + (data.truncated ? " · 已截断" : "")));
-        if (!data.rows.length) {
+        var allRows = data.rows || [];
+        var columns = data.columns || [];
+        var total = allRows.length;
+        var pageSize = state.resultPageSize || 100;
+        var totalPages = Math.max(1, Math.ceil(total / pageSize));
+        var page = Math.min(Math.max(1, state.resultPage || 1), totalPages);
+        state.resultPage = page;
+        var start = (page - 1) * pageSize;
+        var pageRows = allRows.slice(start, start + pageSize);
+        resultMeta.append(
+          document.createTextNode("MySQL · 共 "),
+          node("strong", "", String(data.rowCount != null ? data.rowCount : total)),
+          document.createTextNode(" 行 · 耗时 " + shortMs(data.durationMs) + (data.truncated ? " · 已达上限" : ""))
+        );
+        if (!total) {
           resultBody.append(node("div", "ddb-empty", "查询成功，但没有返回数据行"));
         } else {
-          resultBody.append(buildResultTable(data.columns || [], data.rows));
+          resultBody.append(buildResultTable(columns, pageRows));
+          resultBody.append(buildResultPager(total, page, totalPages, pageSize));
         }
       } else {
         resultMeta.append(document.createTextNode("MySQL · 语句执行成功 · 耗时 " + shortMs(data.durationMs)));
@@ -295,6 +315,26 @@ function createWorkspace(onRequestClose, ctx) {
       pre.textContent = "> " + (data.command || []).join(" ") + "\n\n" + JSON.stringify(data.reply, null, 2);
       resultBody.append(pre);
     }
+  }
+
+  function buildResultPager(total, page, totalPages, pageSize) {
+    var bar = node("div", "ddb-pager");
+    var pageCount = total === 0 ? 0 : Math.min(pageSize, total - (page - 1) * pageSize);
+    var info = node("span", "ddb-pager-info", "第 " + page + " / " + totalPages + " 页 · 本页 " + pageCount + " 行");
+    var sizeSel = node("select", "ddb-select ddb-page-size");
+    [50, 100, 200, 500].forEach(function (n) { var option = node("option", "", n + " 行/页"); option.value = String(n); sizeSel.append(option); });
+    sizeSel.value = String(pageSize);
+    sizeSel.addEventListener("change", function () { state.resultPageSize = Number(sizeSel.value) || 100; state.resultPage = 1; renderResult(); });
+    var prev = button("上一页", "ddb-btn-sm", function () { if (state.resultPage > 1) { state.resultPage -= 1; renderResult(); } });
+    var next = button("下一页", "ddb-btn-sm", function () { if (state.resultPage < totalPages) { state.resultPage += 1; renderResult(); } });
+    prev.disabled = page <= 1;
+    next.disabled = page >= totalPages;
+    var left = node("div", "ddb-pager-left");
+    left.append(sizeSel, info);
+    var right = node("div", "ddb-pager-right");
+    right.append(prev, next);
+    bar.append(left, right);
+    return bar;
   }
 
   // ---- 连接栏 ----
@@ -375,6 +415,7 @@ function createWorkspace(onRequestClose, ctx) {
     setBusy(resultBody, true);
     rpc(method, args).then(function (data) {
       state.result = { ok: true, type: connection.type, data: data };
+      state.resultPage = 1;
       renderResult();
     }).catch(function (error) {
       state.result = { ok: false, type: connection.type, error: error instanceof Error ? error.message : String(error) };
@@ -717,19 +758,37 @@ function createWorkspace(onRequestClose, ctx) {
     var connection = activeConnection();
     if (!connection) return;
     var db = state.selectedDb;
-    state.tableDetail = { table: table.name, label: db + "." + table.name, kind: table.kind, loading: true, columns: [], preview: null };
+    state.tableDetail = { table: table.name, label: db + "." + table.name, kind: table.kind, loading: true, columns: [], preview: null, pageSize: 100, offset: 0 };
     renderMysqlObjects();
-    Promise.all([
-      rpc("mysql.columns", { connectionId: connection.id, database: db, table: table.name }),
-      rpc("mysql.preview", { connectionId: connection.id, database: db, table: table.name, limit: 100 })
-    ]).then(function (results) {
+    rpc("mysql.columns", { connectionId: connection.id, database: db, table: table.name }).then(function (result) {
       if (!state.tableDetail || state.tableDetail.table !== table.name) return;
-      state.tableDetail.loading = false;
-      state.tableDetail.columns = results[0].columns || [];
-      state.tableDetail.preview = results[1];
+      state.tableDetail.columns = result.columns || [];
       renderMysqlObjects();
     }).catch(function (error) {
       if (!state.tableDetail || state.tableDetail.table !== table.name) return;
+      state.tableDetail.error = error instanceof Error ? error.message : String(error);
+      state.tableDetail.loading = false;
+      renderMysqlObjects();
+    });
+    loadTablePage(connection, db, table.name, 0);
+  }
+
+  function loadTablePage(connection, db, tableName, offset) {
+    if (!connection) return;
+    var size = state.tableDetail ? (state.tableDetail.pageSize || 100) : 100;
+    offset = Math.max(0, offset);
+    if (state.tableDetail && state.tableDetail.table === tableName) {
+      state.tableDetail.offset = offset;
+      state.tableDetail.loading = true;
+      renderMysqlObjects();
+    }
+    rpc("mysql.preview", { connectionId: connection.id, database: db, table: tableName, limit: size, offset: offset }).then(function (result) {
+      if (!state.tableDetail || state.tableDetail.table !== tableName) return;
+      state.tableDetail.preview = result;
+      state.tableDetail.loading = false;
+      renderMysqlObjects();
+    }).catch(function (error) {
+      if (!state.tableDetail || state.tableDetail.table !== tableName) return;
       state.tableDetail.loading = false;
       state.tableDetail.error = error instanceof Error ? error.message : String(error);
       renderMysqlObjects();
@@ -775,10 +834,38 @@ function createWorkspace(onRequestClose, ctx) {
     box.append(node("div", "ddb-subhead", "结构 · " + (detail.columns || []).length + " 列"));
     box.append(buildColumnsTable(detail.columns || []));
     var preview = detail.preview || {};
-    box.append(node("div", "ddb-subhead", "数据 · " + (preview.rowCount != null ? preview.rowCount : 0) + " 行" + (preview.truncated ? "（已截断）" : "")));
-    if (preview.columns && preview.columns.length) box.append(buildResultTable(preview.columns, preview.rows || []));
-    else box.append(node("div", "ddb-tree-hint", "无数据"));
+    box.append(node("div", "ddb-subhead", "数据" + (preview.rowCount != null ? " · 本页 " + preview.rowCount + " 行" : "")));
+    if (preview.columns && preview.columns.length) {
+      box.append(buildResultTable(preview.columns, preview.rows || []));
+      box.append(buildPreviewPager(detail, preview));
+    } else {
+      box.append(node("div", "ddb-tree-hint", "无数据"));
+    }
     return box;
+  }
+
+  function buildPreviewPager(detail, preview) {
+    var rows = preview.rows || [];
+    var pageSize = detail.pageSize || 100;
+    var offset = detail.offset || 0;
+    var page = Math.floor(offset / pageSize) + 1;
+    var hasNext = rows.length >= pageSize;
+    var bar = node("div", "ddb-pager");
+    var info = node("span", "ddb-pager-info", "第 " + page + " 页 · 本页 " + rows.length + " 行");
+    var prev = button("上一页", "ddb-btn-sm", function () {
+      if (offset > 0) loadTablePage(activeConnection(), preview.database, detail.table, offset - pageSize);
+    });
+    var next = button("下一页", "ddb-btn-sm", function () {
+      if (hasNext) loadTablePage(activeConnection(), preview.database, detail.table, offset + pageSize);
+    });
+    prev.disabled = offset <= 0;
+    next.disabled = !hasNext;
+    var left = node("div", "ddb-pager-left");
+    left.append(info);
+    var right = node("div", "ddb-pager-right");
+    right.append(prev, next);
+    bar.append(left, right);
+    return bar;
   }
 
   function renderMysqlObjects() {

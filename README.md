@@ -15,6 +15,7 @@ MySQL / Redis 数据库查询工作台插件，为 DeepSeek Harness（DSH）提�
 - **对象浏览器**:左侧列出数据库,选中后查看表 / 视图,点表查看结构(列定义)与前 100 行数据。
 - 在界面中 **新增 / 编辑 / 删除 / 测试** 连接，改动写回本地 JSON。
 - **MySQL**：输入单条 SQL 执行，表格展示列与行，超过 `maxRows` 自动截断；执行时使用对象页当前选中的库（卡片左上角「当前库」）。
+- **分页 / 默认行数**：SQL 结果支持分页与页大小切换（50/100/200/500 行/页）；未写 `LIMIT` 的 SELECT 会自动补 `autoLimit`（默认 500）上限，避免 `select *` 拉全表卡死；表数据预览同样支持「上一页 / 下一页」。
 - **Redis**：输入命令（空格分隔、支持引号），展示原始响应。
 - 同时向模型注册只读/执行类工具，便于 Agent 调用。
 
@@ -129,6 +130,7 @@ A MySQL / Redis query workbench plugin for DeepSeek Harness (DSH), delivered as 
 - Manage **MySQL** and **Redis** connections in one workbench.
 - Add / edit / delete / test connections in the UI; changes persist to the local JSON file.
 - **MySQL**: run a single SQL statement, show rows in a table, truncate beyond `maxRows`; SQL runs against the database selected in the object browser (shown top-left).
+- **Paging / default row limit**: query results are paged with a page-size selector (50/100/200/500); SELECTs without `LIMIT` get an automatic `autoLimit` (default 500) cap so `select *` cannot pull a whole big table; table data preview also has prev/next paging.
 - **Schema browser**: database list on the left; pick a database to list tables / views; click a table to see its columns and first 100 rows.
 - **Redis**: run a command (whitespace separated, quotes supported) and show the raw reply.
 - Registers tools for the model/agent to call.

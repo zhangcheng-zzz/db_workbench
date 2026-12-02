@@ -4,5 +4,6 @@
       name: 'dsh-db'
       config:
         maxRows: 500
+        autoLimit: 500
         queryTimeoutMs: 20000
         connectTimeoutMs: 8000

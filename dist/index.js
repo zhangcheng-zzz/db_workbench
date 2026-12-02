@@ -10,6 +10,7 @@ const inject = ["tools"];
 
 const DEFAULTS = Object.freeze({
   maxRows: 500,
+  autoLimit: 500,
   queryTimeoutMs: 20_000,
   connectTimeoutMs: 8_000
 });
@@ -31,6 +32,15 @@ function cleanText(value, max = 200) {
 function clampInteger(value, fallback, min, max) {
   const parsed = Number.parseInt(String(value), 10);
   return Number.isFinite(parsed) ? Math.min(max, Math.max(min, parsed)) : fallback;
+}
+
+// 为未带 LIMIT 的 SELECT/WITH 追加服务端行数上限，避免一键 select * 拉全表卡死。
+function applyAutoLimit(sql, autoLimit) {
+  if (!autoLimit || autoLimit <= 0) return sql;
+  const statement = String(sql ?? "").trim().replace(/;\s*$/, "");
+  if (!/^\s*(select|with)\b/i.test(statement)) return statement;
+  if (/\blimit\b/i.test(statement)) return statement;
+  return `${statement} LIMIT ${autoLimit}`;
 }
 
 function defaultId(connection) {
@@ -374,6 +384,7 @@ function createService(options) {
   const settings = {
     file: options.file,
     maxRows: clampInteger(options.maxRows, DEFAULTS.maxRows, 1, 10_000),
+    autoLimit: clampInteger(options.autoLimit, DEFAULTS.autoLimit, 0, 100_000),
     queryTimeoutMs: clampInteger(options.queryTimeoutMs, DEFAULTS.queryTimeoutMs, 1000, 120_000),
     connectTimeoutMs: clampInteger(options.connectTimeoutMs, DEFAULTS.connectTimeoutMs, 1000, 60_000)
   };
@@ -430,7 +441,8 @@ function createService(options) {
       if (connection.type !== "mysql") throw new DbError("该连接不是 MySQL 连接", 422);
       const database = cleanText(payload.database, 120);
       const target = database ? { ...connection, database } : connection;
-      return runMysqlQuery(target, payload.sql, settings);
+      const statement = applyAutoLimit(payload.sql, settings.autoLimit);
+      return runMysqlQuery(target, statement, settings);
     },
     async redisCommand(payload = {}) {
       const data = await loadConfig(settings.file);
@@ -486,10 +498,11 @@ function createService(options) {
       const table = cleanText(payload.table, 160);
       if (!database || !table) throw new DbError("缺少数据库名或表名", 422);
       const limit = clampInteger(payload.limit, 100, 1, settings.maxRows);
+      const offset = clampInteger(payload.offset, 0, 0, 1_000_000_000);
       const connection = await loadMysqlConnection(payload.connectionId);
-      const sql = `SELECT * FROM ${escapeId(database)}.${escapeId(table)} LIMIT ${limit}`;
+      const sql = `SELECT * FROM ${escapeId(database)}.${escapeId(table)} LIMIT ${limit} OFFSET ${offset}`;
       const result = await runMysqlQuery(connection, sql, settings);
-      return { database, table, ...result };
+      return { database, table, offset, ...result };
     }
   };
 }
@@ -623,6 +636,7 @@ function apply(ctx, suppliedConfig = {}, options = {}) {
   const settings = {
     file: suppliedConfig.file ? path.resolve(String(suppliedConfig.file)) : (options.file || defaultFile),
     maxRows: suppliedConfig.maxRows,
+    autoLimit: suppliedConfig.autoLimit,
     queryTimeoutMs: suppliedConfig.queryTimeoutMs,
     connectTimeoutMs: suppliedConfig.connectTimeoutMs
   };
@@ -658,6 +672,7 @@ export {
   DEFAULTS,
   DbError,
   apply,
+  applyAutoLimit,
   createService,
   createRpc,
   encodeRespCommand,

@@ -6,6 +6,7 @@ import { test } from "node:test";
 
 import {
   DbError,
+  applyAutoLimit,
   createService,
   encodeRespCommand,
   normalizeConfig,
@@ -70,6 +71,15 @@ test("parseResp 解析各种 RESP 类型", () => {
 test("parseResp 在数据不完整时返回 null", () => {
   assert.equal(parseResp(Buffer.from("$5\r\nhel")), null);
   assert.equal(parseResp(Buffer.from("*2\r\n$3\r\nfoo\r\n")), null);
+});
+
+test("applyAutoLimit 只为无 LIMIT 的 SELECT/WITH 追加行数上限", () => {
+  assert.equal(applyAutoLimit("select * from t", 500), "select * from t LIMIT 500");
+  assert.equal(applyAutoLimit("SELECT * FROM t;", 500), "SELECT * FROM t LIMIT 500");
+  assert.equal(applyAutoLimit("select * from t limit 10", 500), "select * from t limit 10");
+  assert.equal(applyAutoLimit("update t set a = 1", 500), "update t set a = 1");
+  assert.equal(applyAutoLimit("select 1", 0), "select 1");
+  assert.equal(applyAutoLimit("  with x as (select 1) select * from x ", 200), "with x as (select 1) select * from x LIMIT 200");
 });
 
 test("service 增删改查持久化到 JSON 文件", async () => {
