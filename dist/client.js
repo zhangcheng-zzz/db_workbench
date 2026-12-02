@@ -76,7 +76,15 @@ var CSS = [
   ".ddb-subhead{margin:12px 2px 6px;color:var(--ddb-muted);font-size:12px;font-weight:600}",
   ".ddb-detail{display:flex;flex-direction:column;min-width:0}",
   ".ddb-mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px}",
-  "@container(max-width:470px){.ddb-browser{grid-template-columns:1fr}}"
+  "@container(max-width:470px){.ddb-browser{grid-template-columns:1fr}}",
+  // 右上角：连接选择器 + 操作菜单
+  ".ddb-head-actions{margin-left:auto;display:flex;align-items:center;gap:8px;flex:none;min-width:0}",
+  ".ddb-conn-select{width:auto;max-width:200px;min-width:110px;min-height:32px;padding:5px 30px 5px 10px;font-size:12.5px;background:var(--ddb-field)}",
+  ".ddb-menu-wrap{position:relative;flex:none}",
+  ".ddb-menu{position:absolute;right:0;top:calc(100% + 6px);z-index:40;min-width:150px;padding:5px;border-radius:12px;background:var(--ddb-panel);box-shadow:var(--ddb-shadow);display:grid;gap:2px}",
+  ".ddb-menu-item{display:flex;align-items:center;width:100%;min-height:30px;padding:6px 10px;border:0;border-radius:8px;background:transparent;color:var(--ddb-text);cursor:pointer;font:inherit;font-size:13px;text-align:left}.ddb-menu-item:hover{background:var(--ddb-hover)}.ddb-menu-item.danger{color:var(--ddb-danger)}.ddb-menu-item.danger:hover{background:var(--ddb-danger-weak)}.ddb-menu-item:disabled{opacity:.45;cursor:not-allowed;background:transparent}",
+  ".ddb-menu-sep{height:1px;margin:3px 6px;background:var(--ddb-line)}",
+  "@container(max-width:470px){.ddb-head{flex-wrap:wrap}.ddb-head-actions{order:3;width:100%;justify-content:flex-end}.ddb-conn-select{flex:1 1 auto;max-width:none}}"
 ].join("");
 
 function node(tag, className, text) {
@@ -171,6 +179,8 @@ function createWorkspace(onRequestClose, ctx) {
   var resultMeta = null;
   var runButtons = [];
   var actionButtons = {};
+  var menuItems = {};
+  var menuDocHandler = null;
   var mysqlObjectsView = null;
   var mysqlObjectsEl = null;
   var mysqlSqlView = null;
@@ -290,7 +300,7 @@ function createWorkspace(onRequestClose, ctx) {
     if (!connSelect) return;
     connSelect.textContent = "";
     if (!state.connections.length) {
-      var empty = node("option", "", "（暂无连接，请点击“新增”）");
+      var empty = node("option", "", "（暂无连接，点右上角 ⋯ 新增）");
       empty.value = "";
       connSelect.append(empty);
       connSelect.disabled = true;
@@ -309,15 +319,15 @@ function createWorkspace(onRequestClose, ctx) {
     var connection = activeConnection();
     refreshConnOptions();
     if (connMeta) {
-      connMeta.textContent = connection ? connectionSummary(connection) : "尚未配置数据库连接";
+      connMeta.textContent = connection ? connectionSummary(connection) : "MySQL · Redis 查询";
     }
     var isMysql = Boolean(connection && connection.type === "mysql");
     var isRedis = Boolean(connection && connection.type === "redis");
     if (mysqlPanel) mysqlPanel.classList.toggle("ddb-hidden", !isMysql);
     if (redisPanel) redisPanel.classList.toggle("ddb-hidden", !isRedis);
-    if (actionButtons.test) actionButtons.test.disabled = !connection;
-    if (actionButtons.edit) actionButtons.edit.disabled = !connection;
-    if (actionButtons.del) actionButtons.del.disabled = !connection;
+    if (menuItems.test) menuItems.test.disabled = !connection;
+    if (menuItems.edit) menuItems.edit.disabled = !connection;
+    if (menuItems.del) menuItems.del.disabled = !connection;
     if (isMysql) {
       if (state.browseConnId !== connection.id) {
         resetBrowseFor(connection.id);
@@ -824,8 +834,54 @@ function createWorkspace(onRequestClose, ctx) {
     var head = node("header", "ddb-head");
     var logo = node("div", "ddb-logo", "DB");
     var copy = node("div", "ddb-head-copy");
-    copy.append(node("strong", "", "数据库工作台"), node("span", "", "MySQL · Redis 查询"));
-    head.append(logo, copy);
+    copy.append(node("strong", "", "数据库工作台"));
+    connMeta = node("span", "", "MySQL · Redis 查询");
+    copy.append(connMeta);
+
+    // 右上角：连接选择器 + 操作菜单（删除等破坏性操作收进菜单并二次确认）
+    var headActions = node("div", "ddb-head-actions");
+    connSelect = node("select", "ddb-select ddb-conn-select");
+    connSelect.title = "选择连接";
+    connSelect.setAttribute("aria-label", "选择数据库连接");
+    connSelect.addEventListener("change", function () {
+      state.activeId = connSelect.value;
+      state.result = null;
+      renderAll();
+    });
+    var menuWrap = node("div", "ddb-menu-wrap");
+    var menuBtn = node("button", "ddb-icon-btn ddb-menu-btn", "⋯");
+    menuBtn.type = "button";
+    menuBtn.title = "连接操作";
+    menuBtn.setAttribute("aria-label", "连接操作");
+    menuBtn.setAttribute("aria-haspopup", "true");
+    menuBtn.setAttribute("aria-expanded", "false");
+    var menu = node("div", "ddb-menu ddb-hidden");
+    function closeMenu() { menu.classList.add("ddb-hidden"); menuBtn.setAttribute("aria-expanded", "false"); }
+    function toggleMenu() {
+      var open = menu.classList.contains("ddb-hidden");
+      menu.classList.toggle("ddb-hidden", !open);
+      menuBtn.setAttribute("aria-expanded", open ? "true" : "false");
+    }
+    function menuItem(label, handler, danger) {
+      var item = node("button", "ddb-menu-item" + (danger ? " danger" : ""), label);
+      item.type = "button";
+      item.addEventListener("click", function () { if (!item.disabled) handler(); });
+      return item;
+    }
+    menuItems.add = menuItem("新增连接", function () { closeMenu(); openEditor(null); });
+    menuItems.edit = menuItem("编辑连接", function () { closeMenu(); openEditor(activeConnection()); });
+    menuItems.test = menuItem("测试连接", function () { closeMenu(); testActive(); });
+    menuItems.reload = menuItem("重新加载配置", function () { closeMenu(); reloadConnections(); });
+    menuItems.del = menuItem("删除连接", function () { closeMenu(); confirmDelete(); }, true);
+    menu.append(menuItems.add, menuItems.edit, menuItems.test, menuItems.reload, node("div", "ddb-menu-sep"), menuItems.del);
+    menuBtn.addEventListener("click", function (event) { event.stopPropagation(); toggleMenu(); });
+    menu.addEventListener("click", function (event) { event.stopPropagation(); });
+    if (menuDocHandler) document.removeEventListener("click", menuDocHandler);
+    menuDocHandler = function () { closeMenu(); };
+    document.addEventListener("click", menuDocHandler);
+    menuWrap.append(menuBtn, menu);
+    headActions.append(connSelect, menuWrap);
+    head.append(logo, copy, headActions);
     if (typeof onRequestClose === "function") {
       var closeButton = button("×", "ddb-close", close);
       closeButton.setAttribute("aria-label", "关闭数据库工作台");
@@ -834,30 +890,6 @@ function createWorkspace(onRequestClose, ctx) {
 
     var main = node("main", "ddb-main");
     var section = node("div", "ddb-section");
-
-    // 连接栏
-    var connCard = node("div", "ddb-card");
-    var connBar = node("div", "ddb-connbar");
-    connSelect = node("select", "ddb-select");
-    connSelect.addEventListener("change", function () {
-      state.activeId = connSelect.value;
-      state.result = null;
-      renderAll();
-    });
-    var connActions = node("div", "ddb-connbar-actions");
-    actionButtons.test = button("测试", "ddb-btn-sm", testActive);
-    actionButtons.edit = button("编辑", "ddb-btn-sm", function () { openEditor(activeConnection()); });
-    actionButtons.add = button("新增", "ddb-btn-sm primary", function () { openEditor(null); });
-    actionButtons.del = button("删除", "ddb-btn-sm danger", confirmDelete);
-    var reloadBtn = node("button", "ddb-icon-btn", "↻");
-    reloadBtn.type = "button";
-    reloadBtn.title = "重新加载 db-connections.json";
-    reloadBtn.setAttribute("aria-label", "重新加载配置文件");
-    reloadBtn.addEventListener("click", reloadConnections);
-    connActions.append(actionButtons.test, actionButtons.edit, actionButtons.add, actionButtons.del, reloadBtn);
-    connBar.append(connSelect, connActions);
-    connMeta = node("div", "ddb-meta-line");
-    connCard.append(connBar, connMeta);
 
     // MySQL 面板：对象浏览器 + SQL 查询（视图切换）
     mysqlPanel = node("div", "ddb-card");
@@ -907,7 +939,7 @@ function createWorkspace(onRequestClose, ctx) {
     resultBody = node("div");
     resultCard.append(resultMeta, resultBody);
 
-    section.append(connCard, mysqlPanel, redisPanel, resultCard);
+    section.append(mysqlPanel, redisPanel, resultCard);
     main.append(section);
 
     drawer = node("div", "ddb-drawer ddb-hidden");
@@ -933,6 +965,7 @@ function createWorkspace(onRequestClose, ctx) {
 
   function dispose() {
     disposed = true;
+    if (menuDocHandler) { document.removeEventListener("click", menuDocHandler); menuDocHandler = null; }
     var value = document.getElementById(ROOT_ID);
     if (value) value.remove();
     root = null;
