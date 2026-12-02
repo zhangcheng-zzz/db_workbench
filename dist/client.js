@@ -84,6 +84,8 @@ var CSS = [
   ".ddb-menu{position:absolute;right:0;top:calc(100% + 6px);z-index:40;min-width:150px;padding:5px;border-radius:12px;background:var(--ddb-panel);box-shadow:var(--ddb-shadow);display:grid;gap:2px}",
   ".ddb-menu-item{display:flex;align-items:center;width:100%;min-height:30px;padding:6px 10px;border:0;border-radius:8px;background:transparent;color:var(--ddb-text);cursor:pointer;font:inherit;font-size:13px;text-align:left}.ddb-menu-item:hover{background:var(--ddb-hover)}.ddb-menu-item.danger{color:var(--ddb-danger)}.ddb-menu-item.danger:hover{background:var(--ddb-danger-weak)}.ddb-menu-item:disabled{opacity:.45;cursor:not-allowed;background:transparent}",
   ".ddb-menu-sep{height:1px;margin:3px 6px;background:var(--ddb-line)}",
+  ".ddb-card-title{display:flex;align-items:center;gap:6px;min-width:0;flex:1}",
+  ".ddb-db-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ddb-muted);font-size:12px;font-weight:500}",
   "@container(max-width:470px){.ddb-head{flex-wrap:wrap}.ddb-head-actions{order:3;width:100%;justify-content:flex-end}.ddb-conn-select{flex:1 1 auto;max-width:none}}"
 ].join("");
 
@@ -185,6 +187,7 @@ function createWorkspace(onRequestClose, ctx) {
   var mysqlObjectsEl = null;
   var mysqlSqlView = null;
   var mysqlViewButtons = {};
+  var mysqlDbLabel = null;
   var editorEls = {};
   var disposed = false;
 
@@ -337,6 +340,7 @@ function createWorkspace(onRequestClose, ctx) {
       if (state.mysqlView === "objects") ensureBrowse();
       renderMysqlObjects();
     }
+    updateMysqlDbLabel();
     updateRunButtons();
     renderResult();
   }
@@ -358,7 +362,8 @@ function createWorkspace(onRequestClose, ctx) {
       var sql = (sqlInput.value || "").trim();
       if (!sql) { toast("请输入 SQL", true); return; }
       method = "mysql.query";
-      args = { connectionId: connection.id, sql: sql };
+      var targetDb = state.selectedDb || connection.database || "";
+      args = { connectionId: connection.id, sql: sql, database: targetDb };
     } else {
       var command = (redisInput.value || "").trim();
       if (!command) { toast("请输入 Redis 命令", true); return; }
@@ -612,6 +617,15 @@ function createWorkspace(onRequestClose, ctx) {
     state.mysqlView = view;
     syncMysqlView();
     if (view === "objects") { ensureBrowse(); renderMysqlObjects(); }
+    updateMysqlDbLabel();
+  }
+
+  function updateMysqlDbLabel() {
+    if (!mysqlDbLabel) return;
+    var connection = activeConnection();
+    if (!connection || connection.type !== "mysql") { mysqlDbLabel.textContent = ""; return; }
+    var db = state.selectedDb || connection.database || "";
+    mysqlDbLabel.textContent = db ? "· 当前库 " + db : "· 未选择库";
   }
 
   function syncMysqlView() {
@@ -656,6 +670,7 @@ function createWorkspace(onRequestClose, ctx) {
       state.pendingPreselect = "";
       if (want && state.databases.indexOf(want) >= 0) {
         state.selectedDb = want;
+        updateMysqlDbLabel();
         loadTables(connection, want);
       }
       renderMysqlObjects();
@@ -672,6 +687,7 @@ function createWorkspace(onRequestClose, ctx) {
     var connection = activeConnection();
     if (!connection) return;
     state.selectedDb = db;
+    updateMysqlDbLabel();
     state.tables = [];
     state.tablesError = "";
     state.tableDetail = null;
@@ -896,6 +912,8 @@ function createWorkspace(onRequestClose, ctx) {
     var mysqlHead = node("div", "ddb-card-head");
     var mysqlTitle = node("div", "ddb-card-title");
     mysqlTitle.append(node("h3", "", "MySQL"));
+    mysqlDbLabel = node("span", "ddb-db-label", "");
+    mysqlTitle.append(mysqlDbLabel);
     var mysqlView = node("div", "ddb-view");
     [["objects", "对象"], ["sql", "SQL"]].forEach(function (pair) {
       var vb = node("button", pair[0] === state.mysqlView ? "active" : "", pair[1]);

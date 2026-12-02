@@ -428,7 +428,9 @@ function createService(options) {
       const data = await loadConfig(settings.file);
       const connection = findConnection(data, payload.connectionId);
       if (connection.type !== "mysql") throw new DbError("该连接不是 MySQL 连接", 422);
-      return runMysqlQuery(connection, payload.sql, settings);
+      const database = cleanText(payload.database, 120);
+      const target = database ? { ...connection, database } : connection;
+      return runMysqlQuery(target, payload.sql, settings);
     },
     async redisCommand(payload = {}) {
       const data = await loadConfig(settings.file);

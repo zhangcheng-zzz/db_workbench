@@ -2,7 +2,7 @@
 
 语言 / Language: [中文](#中文) | [English](#english)
 
-MySQL / Redis 数据库查询工作台插件，为 DeepSeek Harness（DSH）提供：侧边栏入口 + 右侧工作台面板，可在界面里维护连接、执行 SQL 与 Redis 命令；连接配置保存为插件目录下的本地 JSON 文件。
+MySQL / Redis 数据库查询工作台插件，为 DeepSeek Harness（DSH）提供：侧边栏 Tab，可在界面里维护连接、浏览库表、执行 SQL 与 Redis 命令；连接配置保存为插件目录下的本地 JSON 文件。
 
 ---
 
@@ -14,7 +14,7 @@ MySQL / Redis 数据库查询工作台插件，为 DeepSeek Harness（DSH）提�
 - 一个工作台同时管理 **MySQL** 与 **Redis** 连接。
 - **对象浏览器**:左侧列出数据库,选中后查看表 / 视图,点表查看结构(列定义)与前 100 行数据。
 - 在界面中 **新增 / 编辑 / 删除 / 测试** 连接，改动写回本地 JSON。
-- **MySQL**：输入单条 SQL 执行，表格展示列与行，超过 `maxRows` 自动截断。
+- **MySQL**：输入单条 SQL 执行，表格展示列与行，超过 `maxRows` 自动截断；执行时使用对象页当前选中的库（卡片左上角「当前库」）。
 - **Redis**：输入命令（空格分隔、支持引号），展示原始响应。
 - 同时向模型注册只读/执行类工具，便于 Agent 调用。
 
@@ -128,7 +128,7 @@ A MySQL / Redis query workbench plugin for DeepSeek Harness (DSH), delivered as 
 - Registers as a **dsh-better-sidebar tab**: open it from the sidebar "+" (new tab) menu, alongside Git / file-tree pages.
 - Manage **MySQL** and **Redis** connections in one workbench.
 - Add / edit / delete / test connections in the UI; changes persist to the local JSON file.
-- **MySQL**: run a single SQL statement, show rows in a table, truncate beyond `maxRows`.
+- **MySQL**: run a single SQL statement, show rows in a table, truncate beyond `maxRows`; SQL runs against the database selected in the object browser (shown top-left).
 - **Schema browser**: database list on the left; pick a database to list tables / views; click a table to see its columns and first 100 rows.
 - **Redis**: run a command (whitespace separated, quotes supported) and show the raw reply.
 - Registers tools for the model/agent to call.
