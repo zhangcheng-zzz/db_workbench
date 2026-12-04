@@ -91,6 +91,16 @@ var CSS = [
   ".ddb-filter-input{min-height:30px;font-size:12.5px}",
   ".ddb-db-field{margin-bottom:10px}",
   ".ddb-sql-pane{min-width:0;display:flex;flex-direction:column;gap:8px}",
+  ".ddb-expand-btn{flex:none}",
+  ".ddb-overlay{position:fixed;inset:0;z-index:2147483000;display:flex;flex-direction:column;background:var(--ddb-bg)}",
+  ".ddb-overlay-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 18px;background:var(--ddb-panel);border-bottom:1px solid var(--ddb-line)}",
+  ".ddb-overlay-title{font-size:14px;font-weight:650}",
+  ".ddb-overlay-body{flex:1;min-height:0;position:relative;overflow:hidden}",
+  ".ddb-overlay .ddb-browser{grid-template-columns:minmax(240px,.55fr) minmax(0,1.9fr)}",
+  ".ddb-overlay .ddb-tree{max-height:none}",
+  ".ddb-overlay .ddb-main{padding:16px 22px 24px}",
+  ".ddb-overlay .ddb-table-wrap{max-height:none}",
+  ".ddb-overlay .ddb-textarea{min-height:180px}",
   "@container(max-width:470px){.ddb-selectors{grid-template-columns:1fr}}",
   ".ddb-pager{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:10px}",
   ".ddb-pager-left,.ddb-pager-right{display:flex;align-items:center;gap:8px;flex-wrap:wrap}",
@@ -179,7 +189,13 @@ function renderCellValue(text) {
   return String(text === null || text === undefined ? "" : text);
 }
 
-function createWorkspace(onRequestClose, ctx) {
+function createWorkspace(onRequestClose, options) {
+  options = options || {};
+  var allowExpand = options.allowExpand !== false;
+  var initialActiveId = options.initialActiveId || "";
+  var overlayEl = null;
+  var overlayWorkspace = null;
+  var overlayKeyHandler = null;
   var root = null;
   var drawer = null;
   var toastWrap = null;
@@ -454,7 +470,10 @@ function createWorkspace(onRequestClose, ctx) {
     return rpc("connections.list").then(function (data) {
       state.connections = data.connections || [];
       var exists = state.connections.some(function (item) { return item.id === state.activeId; });
-      if (!exists) state.activeId = state.connections[0] ? state.connections[0].id : "";
+      if (!exists) {
+        var preferred = initialActiveId && state.connections.some(function (item) { return item.id === initialActiveId; });
+        state.activeId = preferred ? initialActiveId : (state.connections[0] ? state.connections[0].id : "");
+      }
       renderAll();
     }).catch(function (error) {
       toast("读取连接配置失败：" + (error instanceof Error ? error.message : String(error)), true);
@@ -870,6 +889,14 @@ function createWorkspace(onRequestClose, ctx) {
     document.addEventListener("click", menuDocHandler);
     menuWrap.append(menuBtn, menu);
     headActions.append(connSelect, menuWrap);
+    if (allowExpand) {
+      var expandBtn = node("button", "ddb-icon-btn ddb-expand-btn", "⤢");
+      expandBtn.type = "button";
+      expandBtn.title = "大屏显示";
+      expandBtn.setAttribute("aria-label", "大屏显示");
+      expandBtn.addEventListener("click", openLarge);
+      headActions.append(expandBtn);
+    }
     head.append(logo, copy, headActions);
     if (typeof onRequestClose === "function") {
       var closeButton = button("×", "ddb-close", close);
@@ -958,6 +985,27 @@ function createWorkspace(onRequestClose, ctx) {
     root.append(shell);
   }
 
+  function openLarge() {
+    if (overlayEl) return;
+    overlayEl = node("div", "ddb-overlay");
+    var bar = node("div", "ddb-overlay-head");
+    bar.append(node("div", "ddb-overlay-title", "数据库工作台 · 大屏"));
+    bar.append(button("退出大屏", "ddb-btn-sm", closeLarge));
+    var bodyEl = node("div", "ddb-overlay-body");
+    overlayEl.append(bar, bodyEl);
+    document.body.append(overlayEl);
+    overlayWorkspace = createWorkspace(closeLarge, { allowExpand: false, initialActiveId: state.activeId });
+    overlayWorkspace.mount(bodyEl);
+    overlayKeyHandler = function (event) { if (event.key === "Escape") closeLarge(); };
+    document.addEventListener("keydown", overlayKeyHandler);
+  }
+
+  function closeLarge() {
+    if (overlayKeyHandler) { document.removeEventListener("keydown", overlayKeyHandler); overlayKeyHandler = null; }
+    if (overlayWorkspace) { overlayWorkspace.dispose(); overlayWorkspace = null; }
+    if (overlayEl) { overlayEl.remove(); overlayEl = null; }
+  }
+
   function mount(container) {
     build();
     (container || document.body).append(root);
@@ -972,9 +1020,9 @@ function createWorkspace(onRequestClose, ctx) {
 
   function dispose() {
     disposed = true;
+    closeLarge();
     if (menuDocHandler) { document.removeEventListener("click", menuDocHandler); menuDocHandler = null; }
-    var value = document.getElementById(ROOT_ID);
-    if (value) value.remove();
+    if (root) root.remove();
     root = null;
   }
 

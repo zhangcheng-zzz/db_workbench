@@ -13,6 +13,7 @@ MySQL / Redis 数据库查询工作台插件，为 DeepSeek Harness（DSH）提�
 - 以 **dsh-better-sidebar 侧边栏 Tab** 形式接入:在侧栏「+」(新建标签)里选择「数据库工作台」打开,和 Git/文件树等页面并列。
 - 一个工作台同时管理 **MySQL** 与 **Redis** 连接。
 - **顶部库下拉 + 左侧表列表**:顶部可搜索下拉选择数据库;左侧以列表展开该库的表 / 视图(上方带搜索框可筛选),点表自动填入 `SELECT ... LIMIT 100`;右侧为 SQL 编辑与执行。库 / 表清单不受 `maxRows` 截断。
+- **两种显示模式**:侧栏 Tab(标准)与全屏「大屏」——点右上角 ⤢ 展开,覆盖整个窗口(含中间会话区),「退出大屏」或 Esc 返回;大屏下列表更高、SQL 与结果区更宽。
 - 在界面中 **新增 / 编辑 / 删除 / 测试** 连接，改动写回本地 JSON。
 - **MySQL**：输入单条 SQL 执行，表格展示列与行，超过 `maxRows` 自动截断；执行时使用对象页当前选中的库（卡片左上角「当前库」）。
 - **分页 / 默认行数**：SQL 结果支持分页与页大小切换（50/100/200/500 行/页）；未写 `LIMIT` 的 SELECT 会自动补 `autoLimit`（默认 500）上限，避免 `select *` 拉全表卡死；表数据预览同样支持「上一页 / 下一页」。
@@ -132,6 +133,7 @@ A MySQL / Redis query workbench plugin for DeepSeek Harness (DSH), delivered as 
 - **MySQL**: run a single SQL statement, show rows in a table, truncate beyond `maxRows`; SQL runs against the database selected in the object browser (shown top-left).
 - **Paging / default row limit**: query results are paged with a page-size selector (50/100/200/500); SELECTs without `LIMIT` get an automatic `autoLimit` (default 500) cap so `select *` cannot pull a whole big table; table data preview also has prev/next paging.
 - **Database dropdown + table list**: a searchable dropdown at the top picks the database; the left column lists its tables/views with a filter box (click one to fill `SELECT ... LIMIT 100`); the right side is the SQL editor and runner. Schema lists are not capped by `maxRows`.
+- **Two display modes**: the sidebar tab (standard) and a full-screen "large" view — click ⤢ to expand over the whole window (including the center chat area); "退出大屏" or Esc returns. The large view gives taller lists and a wider SQL/result area.
 - **Redis**: run a command (whitespace separated, quotes supported) and show the raw reply.
 - Registers tools for the model/agent to call.
 
