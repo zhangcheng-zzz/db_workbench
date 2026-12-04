@@ -92,15 +92,12 @@ var CSS = [
   ".ddb-db-field{margin-bottom:10px}",
   ".ddb-sql-pane{min-width:0;display:flex;flex-direction:column;gap:8px}",
   ".ddb-expand-btn{flex:none}",
-  ".ddb-overlay{position:fixed;inset:0;z-index:2147483000;display:flex;flex-direction:column;background:var(--ddb-bg)}",
-  ".ddb-overlay-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 18px;background:var(--ddb-panel);border-bottom:1px solid var(--ddb-line)}",
-  ".ddb-overlay-title{font-size:14px;font-weight:650}",
-  ".ddb-overlay-body{flex:1;min-height:0;position:relative;overflow:hidden}",
-  ".ddb-overlay .ddb-browser{grid-template-columns:minmax(240px,.55fr) minmax(0,1.9fr)}",
-  ".ddb-overlay .ddb-tree{max-height:none}",
-  ".ddb-overlay .ddb-main{padding:16px 22px 24px}",
-  ".ddb-overlay .ddb-table-wrap{max-height:none}",
-  ".ddb-overlay .ddb-textarea{min-height:180px}",
+  ".ddb-root-large{position:fixed;inset:0;z-index:2147483000;background:var(--ddb-bg)}",
+  ".ddb-root-large .ddb-browser{grid-template-columns:minmax(240px,.55fr) minmax(0,1.9fr)}",
+  ".ddb-root-large .ddb-tree{max-height:none}",
+  ".ddb-root-large .ddb-main{padding:16px 22px 24px}",
+  ".ddb-root-large .ddb-table-wrap{max-height:none}",
+  ".ddb-root-large .ddb-textarea{min-height:180px}",
   "@container(max-width:470px){.ddb-selectors{grid-template-columns:1fr}}",
   ".ddb-pager{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:10px}",
   ".ddb-pager-left,.ddb-pager-right{display:flex;align-items:center;gap:8px;flex-wrap:wrap}",
@@ -196,9 +193,8 @@ function createWorkspace(onRequestClose, options) {
   options = options || {};
   var allowExpand = options.allowExpand !== false;
   var initialActiveId = options.initialActiveId || "";
-  var overlayEl = null;
-  var overlayKeyHandler = null;
-  var mountContainer = null;
+  var largeMode = false;
+  var expandBtnEl = null;
   var root = null;
   var drawer = null;
   var toastWrap = null;
@@ -1056,7 +1052,8 @@ function createWorkspace(onRequestClose, options) {
       expandBtn.type = "button";
       expandBtn.title = "大屏显示";
       expandBtn.setAttribute("aria-label", "大屏显示");
-      expandBtn.addEventListener("click", openLarge);
+      expandBtn.addEventListener("click", toggleLarge);
+      expandBtnEl = expandBtn;
       headActions.append(expandBtn);
     }
     head.append(logo, copy, headActions);
@@ -1147,31 +1144,30 @@ function createWorkspace(onRequestClose, options) {
     root.append(shell);
   }
 
-  function openLarge() {
-    if (overlayEl || !root) return;
-    overlayEl = node("div", "ddb-overlay");
-    var bar = node("div", "ddb-overlay-head");
-    bar.append(node("div", "ddb-overlay-title", "数据库工作台 · 大屏"));
-    bar.append(button("退出大屏", "ddb-btn-sm", closeLarge));
-    var bodyEl = node("div", "ddb-overlay-body");
-    overlayEl.append(bar, bodyEl);
-    document.body.append(overlayEl);
-    // 移动同一个工作台 DOM 到大屏，保留查询、结果与库表选择等全部状态
-    bodyEl.append(root);
-    overlayKeyHandler = function (event) { if (event.key === "Escape") closeLarge(); };
-    document.addEventListener("keydown", overlayKeyHandler);
+  function onLargeKey(event) {
+    if (event.key === "Escape") applyLarge(false);
   }
 
-  function closeLarge() {
-    if (overlayKeyHandler) { document.removeEventListener("keydown", overlayKeyHandler); overlayKeyHandler = null; }
-    if (root && mountContainer && root.parentNode !== mountContainer) mountContainer.append(root);
-    if (overlayEl) { overlayEl.remove(); overlayEl = null; }
+  function applyLarge(on) {
+    largeMode = Boolean(on);
+    if (root) root.classList.toggle("ddb-root-large", largeMode);
+    if (expandBtnEl) {
+      var label = largeMode ? "退出大屏" : "大屏显示";
+      expandBtnEl.textContent = largeMode ? "⤡" : "⤢";
+      expandBtnEl.title = label;
+      expandBtnEl.setAttribute("aria-label", label);
+    }
+    document.removeEventListener("keydown", onLargeKey);
+    if (largeMode) document.addEventListener("keydown", onLargeKey);
+  }
+
+  function toggleLarge() {
+    applyLarge(!largeMode);
   }
 
   function mount(container) {
-    mountContainer = container || document.body;
     build();
-    mountContainer.append(root);
+    (container || document.body).append(root);
     renderAll();
     loadConnections();
   }
@@ -1183,7 +1179,9 @@ function createWorkspace(onRequestClose, options) {
 
   function dispose() {
     disposed = true;
-    closeLarge();
+    document.removeEventListener("keydown", onLargeKey);
+    if (root) root.classList.remove("ddb-root-large");
+    largeMode = false;
     if (menuDocHandler) { document.removeEventListener("click", menuDocHandler); menuDocHandler = null; }
     if (root) root.remove();
     root = null;

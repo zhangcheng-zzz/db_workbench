@@ -13,7 +13,7 @@ MySQL / Redis 数据库查询工作台插件，为 DeepSeek Harness（DSH）提�
 - 以 **dsh-better-sidebar 侧边栏 Tab** 形式接入:在侧栏「+」(新建标签)里选择「数据库工作台」打开,和 Git/文件树等页面并列。
 - 一个工作台同时管理 **MySQL** 与 **Redis** 连接。
 - **顶部库下拉 + 左侧表列表**:顶部可搜索下拉选择数据库;左侧以列表展开该库的表 / 视图(上方带搜索框可筛选),点表自动填入 `SELECT ... LIMIT 100`;右侧为 SQL 编辑与执行。库 / 表清单不受 `maxRows` 截断。
-- **两种显示模式**:侧栏 Tab(标准)与全屏「大屏」——点右上角 ⤢ 展开,覆盖整个窗口(含中间会话区),「退出大屏」或 Esc 返回;大屏下列表更高、SQL 与结果区更宽。两种模式是**同一实例**,查询内容、库表选择与结果都会保留。
+- **两种显示模式**:侧栏 Tab(标准)与全屏「大屏」——点右上角 ⤢ 进入大屏(整层固定覆盖整个窗口,含中间会话区),再点 ⤡ 或按 Esc 退出;退出即还原为侧栏 Tab。大屏下列表更高、SQL 与结果区更宽,且与侧栏是**同一实例**,查询内容、库表选择与结果始终保留。
 - **选择数据 / 复制 INSERT**:结果表每行可勾选(表头全选本页),「复制为 INSERT SQL」把选中行生成 INSERT 语句复制到剪贴板(自动推断当前库与表名)。
 - 在界面中 **新增 / 编辑 / 删除 / 测试** 连接，改动写回本地 JSON。
 - **MySQL**：输入单条 SQL 执行，表格展示列与行，超过 `maxRows` 自动截断；执行时使用对象页当前选中的库（卡片左上角「当前库」）。
@@ -134,7 +134,7 @@ A MySQL / Redis query workbench plugin for DeepSeek Harness (DSH), delivered as 
 - **MySQL**: run a single SQL statement, show rows in a table, truncate beyond `maxRows`; SQL runs against the database selected in the object browser (shown top-left).
 - **Paging / default row limit**: query results are paged with a page-size selector (50/100/200/500); SELECTs without `LIMIT` get an automatic `autoLimit` (default 500) cap so `select *` cannot pull a whole big table; table data preview also has prev/next paging.
 - **Database dropdown + table list**: a searchable dropdown at the top picks the database; the left column lists its tables/views with a filter box (click one to fill `SELECT ... LIMIT 100`); the right side is the SQL editor and runner. Schema lists are not capped by `maxRows`.
-- **Two display modes**: the sidebar tab (standard) and a full-screen "large" view — click ⤢ to expand over the whole window (including the center chat area); "退出大屏" or Esc returns. The large view gives taller lists and a wider SQL/result area. Both modes share the same instance, so the query, selection and results are preserved.
+- **Two display modes**: the sidebar tab (standard) and a full-screen "large" view — click ⤢ to enter (the same panel becomes a fixed full-window layer over the center chat area), then click ⤡ or press Esc to exit and it snaps back to the sidebar tab. The large view has taller lists and a wider SQL/result area, and shares the same instance, so the query, selection and results are always preserved.
 - **Row selection / copy INSERT**: check rows in the result table (header selects the page); "复制为 INSERT SQL" copies INSERT statements for the selected rows (infers the current database/table).
 - **Redis**: run a command (whitespace separated, quotes supported) and show the raw reply.
 - Registers tools for the model/agent to call.
