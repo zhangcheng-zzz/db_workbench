@@ -84,6 +84,11 @@ var CSS = [
   ".ddb-menu{position:absolute;right:0;top:calc(100% + 6px);z-index:40;min-width:150px;padding:5px;border-radius:12px;background:var(--ddb-panel);box-shadow:var(--ddb-shadow);display:grid;gap:2px}",
   ".ddb-menu-item{display:flex;align-items:center;width:100%;min-height:30px;padding:6px 10px;border:0;border-radius:8px;background:transparent;color:var(--ddb-text);cursor:pointer;font:inherit;font-size:13px;text-align:left}.ddb-menu-item:hover{background:var(--ddb-hover)}.ddb-menu-item.danger{color:var(--ddb-danger)}.ddb-menu-item.danger:hover{background:var(--ddb-danger-weak)}.ddb-menu-item:disabled{opacity:.45;cursor:not-allowed;background:transparent}",
   ".ddb-menu-sep{height:1px;margin:3px 6px;background:var(--ddb-line)}",
+  ".ddb-selectors{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px}",
+  ".ddb-selector{display:grid;gap:5px;min-width:0}",
+  ".ddb-selector label{color:var(--ddb-muted);font-size:12px}",
+  ".ddb-search-input{min-height:32px}",
+  "@container(max-width:470px){.ddb-selectors{grid-template-columns:1fr}}",
   ".ddb-pager{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:10px}",
   ".ddb-pager-left,.ddb-pager-right{display:flex;align-items:center;gap:8px;flex-wrap:wrap}",
   ".ddb-pager-info{color:var(--ddb-muted);font-size:12px}",
@@ -187,11 +192,11 @@ function createWorkspace(onRequestClose, ctx) {
   var actionButtons = {};
   var menuItems = {};
   var menuDocHandler = null;
-  var mysqlObjectsView = null;
-  var mysqlObjectsEl = null;
-  var mysqlSqlView = null;
-  var mysqlViewButtons = {};
   var mysqlDbLabel = null;
+  var dbInput = null;
+  var dbDatalist = null;
+  var tableInput = null;
+  var tableDatalist = null;
   var editorEls = {};
   var disposed = false;
 
@@ -376,9 +381,8 @@ function createWorkspace(onRequestClose, ctx) {
         resetBrowseFor(connection.id);
         state.pendingPreselect = connection.database || "";
       }
-      syncMysqlView();
-      if (state.mysqlView === "objects") ensureBrowse();
-      renderMysqlObjects();
+      ensureBrowse();
+      updateSelectors();
     }
     updateMysqlDbLabel();
     updateRunButtons();
@@ -651,30 +655,14 @@ function createWorkspace(onRequestClose, ctx) {
 
   // ---- 构建骨架 ----
 
-  // ---- MySQL 对象浏览器 ----
-
-  function switchMysqlView(view) {
-    if (state.mysqlView === view) return;
-    state.mysqlView = view;
-    syncMysqlView();
-    if (view === "objects") { ensureBrowse(); renderMysqlObjects(); }
-    updateMysqlDbLabel();
-  }
+  // ---- MySQL：数据库 / 表 搜索选择器 ----
 
   function updateMysqlDbLabel() {
     if (!mysqlDbLabel) return;
     var connection = activeConnection();
     if (!connection || connection.type !== "mysql") { mysqlDbLabel.textContent = ""; return; }
     var db = state.selectedDb || connection.database || "";
-    mysqlDbLabel.textContent = db ? "· 当前库 " + db : "· 未选择库";
-  }
-
-  function syncMysqlView() {
-    Object.keys(mysqlViewButtons).forEach(function (key) {
-      mysqlViewButtons[key].classList.toggle("active", key === state.mysqlView);
-    });
-    if (mysqlObjectsView) mysqlObjectsView.classList.toggle("ddb-hidden", state.mysqlView !== "objects");
-    if (mysqlSqlView) mysqlSqlView.classList.toggle("ddb-hidden", state.mysqlView !== "sql");
+    mysqlDbLabel.textContent = db ? "· 当前库 " + db : "";
   }
 
   function resetBrowseFor(connectionId) {
@@ -688,6 +676,7 @@ function createWorkspace(onRequestClose, ctx) {
     state.tables = [];
     state.tablesLoading = false;
     state.tablesError = "";
+    state.selectedTable = "";
     state.tableDetail = null;
   }
 
@@ -702,7 +691,7 @@ function createWorkspace(onRequestClose, ctx) {
   function loadDatabases(connection) {
     state.databasesLoading = true;
     state.databasesError = "";
-    renderMysqlObjects();
+    updateSelectors();
     rpc("mysql.databases", { connectionId: connection.id }).then(function (data) {
       if (state.browseConnId !== connection.id) return;
       state.databases = data.databases || [];
@@ -714,220 +703,100 @@ function createWorkspace(onRequestClose, ctx) {
         updateMysqlDbLabel();
         loadTables(connection, want);
       }
-      renderMysqlObjects();
+      updateSelectors();
     }).catch(function (error) {
       if (state.browseConnId !== connection.id) return;
       state.databasesLoading = false;
       state.databasesError = error instanceof Error ? error.message : String(error);
-      renderMysqlObjects();
+      updateSelectors();
       toast("读取数据库失败：" + state.databasesError, true);
     });
   }
 
   function selectDatabase(db) {
     var connection = activeConnection();
-    if (!connection) return;
+    if (!connection || !db) return;
+    if (state.selectedDb === db) return;
     state.selectedDb = db;
-    updateMysqlDbLabel();
+    state.selectedTable = "";
     state.tables = [];
     state.tablesError = "";
-    state.tableDetail = null;
+    updateMysqlDbLabel();
     loadTables(connection, db);
-    renderMysqlObjects();
+    updateSelectors();
   }
 
   function loadTables(connection, db) {
     state.tablesLoading = true;
     state.tablesError = "";
-    renderMysqlObjects();
+    updateSelectors();
     rpc("mysql.tables", { connectionId: connection.id, database: db }).then(function (data) {
       if (state.browseConnId !== connection.id || state.selectedDb !== db) return;
       state.tables = data.tables || [];
       state.tablesLoading = false;
-      renderMysqlObjects();
+      updateSelectors();
     }).catch(function (error) {
       if (state.browseConnId !== connection.id || state.selectedDb !== db) return;
       state.tablesLoading = false;
       state.tablesError = error instanceof Error ? error.message : String(error);
-      renderMysqlObjects();
+      updateSelectors();
       toast("读取数据表失败：" + state.tablesError, true);
     });
   }
 
-  function selectTable(table) {
+  function selectTable(name) {
+    if (!name) return;
+    state.selectedTable = name;
     var connection = activeConnection();
-    if (!connection) return;
-    var db = state.selectedDb;
-    state.tableDetail = { table: table.name, label: db + "." + table.name, kind: table.kind, loading: true, columns: [], preview: null, pageSize: 100, offset: 0 };
-    renderMysqlObjects();
-    rpc("mysql.columns", { connectionId: connection.id, database: db, table: table.name }).then(function (result) {
-      if (!state.tableDetail || state.tableDetail.table !== table.name) return;
-      state.tableDetail.columns = result.columns || [];
-      renderMysqlObjects();
-    }).catch(function (error) {
-      if (!state.tableDetail || state.tableDetail.table !== table.name) return;
-      state.tableDetail.error = error instanceof Error ? error.message : String(error);
-      state.tableDetail.loading = false;
-      renderMysqlObjects();
-    });
-    loadTablePage(connection, db, table.name, 0);
+    var db = state.selectedDb || (connection && connection.database) || "";
+    sqlInput.value = db
+      ? "SELECT * FROM `" + db + "`.`" + name + "` LIMIT 100"
+      : "SELECT * FROM `" + name + "` LIMIT 100";
+    updateSelectors();
   }
 
-  function loadTablePage(connection, db, tableName, offset) {
-    if (!connection) return;
-    var size = state.tableDetail ? (state.tableDetail.pageSize || 100) : 100;
-    offset = Math.max(0, offset);
-    if (state.tableDetail && state.tableDetail.table === tableName) {
-      state.tableDetail.offset = offset;
-      state.tableDetail.loading = true;
-      renderMysqlObjects();
-    }
-    rpc("mysql.preview", { connectionId: connection.id, database: db, table: tableName, limit: size, offset: offset }).then(function (result) {
-      if (!state.tableDetail || state.tableDetail.table !== tableName) return;
-      state.tableDetail.preview = result;
-      state.tableDetail.loading = false;
-      renderMysqlObjects();
-    }).catch(function (error) {
-      if (!state.tableDetail || state.tableDetail.table !== tableName) return;
-      state.tableDetail.loading = false;
-      state.tableDetail.error = error instanceof Error ? error.message : String(error);
-      renderMysqlObjects();
-    });
-  }
-
-  function buildColumnsTable(columns) {
-    var wrap = node("div", "ddb-table-wrap");
-    var table = node("table", "ddb-table");
-    var thead = node("thead");
-    var headRow = node("tr");
-    ["列名", "类型", "可空", "键", "默认", "注释"].forEach(function (label) { headRow.append(node("th", "", label)); });
-    thead.append(headRow);
-    table.append(thead);
-    var tbody = node("tbody");
-    columns.forEach(function (column) {
-      var tr = node("tr");
-      tr.append(node("td", "", column.name));
-      tr.append(node("td", "ddb-mono", column.type));
-      tr.append(node("td", "", column.nullable === "YES" ? "是" : "否"));
-      tr.append(node("td", "", column.key || ""));
-      tr.append(node("td", "ddb-mono", column.defaultValue === null || column.defaultValue === undefined ? "NULL" : String(column.defaultValue)));
-      tr.append(node("td", "ddb-muted", column.comment || ""));
-      tbody.append(tr);
-    });
-    table.append(tbody);
-    wrap.append(table);
-    return wrap;
-  }
-
-  function renderTableDetail() {
-    var detail = state.tableDetail;
-    var box = node("div", "ddb-detail");
-    var head = node("div", "ddb-browse-head");
-    var back = node("button", "ddb-icon-btn", "‹");
-    back.type = "button";
-    back.title = "返回表列表";
-    back.addEventListener("click", function () { state.tableDetail = null; renderMysqlObjects(); });
-    head.append(back, node("span", "ddb-detail-title", (detail.kind === "view" ? "视图 " : "表 ") + detail.label));
-    box.append(head);
-    if (detail.loading) { box.append(node("div", "ddb-tree-hint", "加载中…")); return box; }
-    if (detail.error) { box.append(node("div", "ddb-err-box", detail.error)); return box; }
-    box.append(node("div", "ddb-subhead", "结构 · " + (detail.columns || []).length + " 列"));
-    box.append(buildColumnsTable(detail.columns || []));
-    var preview = detail.preview || {};
-    box.append(node("div", "ddb-subhead", "数据" + (preview.rowCount != null ? " · 本页 " + preview.rowCount + " 行" : "")));
-    if (preview.columns && preview.columns.length) {
-      box.append(buildResultTable(preview.columns, preview.rows || []));
-      box.append(buildPreviewPager(detail, preview));
-    } else {
-      box.append(node("div", "ddb-tree-hint", "无数据"));
-    }
-    return box;
-  }
-
-  function buildPreviewPager(detail, preview) {
-    var rows = preview.rows || [];
-    var pageSize = detail.pageSize || 100;
-    var offset = detail.offset || 0;
-    var page = Math.floor(offset / pageSize) + 1;
-    var hasNext = rows.length >= pageSize;
-    var bar = node("div", "ddb-pager");
-    var info = node("span", "ddb-pager-info", "第 " + page + " 页 · 本页 " + rows.length + " 行");
-    var prev = button("上一页", "ddb-btn-sm", function () {
-      if (offset > 0) loadTablePage(activeConnection(), preview.database, detail.table, offset - pageSize);
-    });
-    var next = button("下一页", "ddb-btn-sm", function () {
-      if (hasNext) loadTablePage(activeConnection(), preview.database, detail.table, offset + pageSize);
-    });
-    prev.disabled = offset <= 0;
-    next.disabled = !hasNext;
-    var left = node("div", "ddb-pager-left");
-    left.append(info);
-    var right = node("div", "ddb-pager-right");
-    right.append(prev, next);
-    bar.append(left, right);
-    return bar;
-  }
-
-  function renderMysqlObjects() {
-    if (!mysqlObjectsEl) return;
+  function bindDatabaseInput() {
     var connection = activeConnection();
-    mysqlObjectsEl.textContent = "";
     if (!connection || connection.type !== "mysql") return;
+    var value = (dbInput.value || "").trim();
+    if (!value) { updateSelectors(); return; }
+    if (state.databases.indexOf(value) >= 0) selectDatabase(value);
+    else { updateSelectors(); toast("请选择列表中的数据库", true); }
+  }
 
-    var grid = node("div", "ddb-browser");
-    var left = node("div", "ddb-browse-col");
-    var leftHead = node("div", "ddb-browse-head");
-    leftHead.append(node("span", "", "数据库"));
-    var refreshDb = node("button", "ddb-icon-btn", "↻");
-    refreshDb.type = "button";
-    refreshDb.title = "刷新数据库";
-    refreshDb.addEventListener("click", function () {
-      state.databasesLoadedFor = "";
-      state.databases = [];
-      state.selectedDb = "";
-      state.tables = [];
-      state.tableDetail = null;
-      ensureBrowse();
-      renderMysqlObjects();
-    });
-    leftHead.append(refreshDb);
-    var dbList = node("div", "ddb-tree");
-    if (state.databasesLoading) dbList.append(node("div", "ddb-tree-hint", "加载中…"));
-    else if (state.databasesError) dbList.append(node("div", "ddb-err-box", state.databasesError));
-    else if (!state.databases.length) dbList.append(node("div", "ddb-tree-hint", "无数据库"));
-    else state.databases.forEach(function (db) {
-      var item = node("button", "ddb-tree-item" + (db === state.selectedDb ? " active" : ""));
-      item.type = "button";
-      item.append(node("span", "ddb-tree-name", db));
-      item.addEventListener("click", function () { selectDatabase(db); });
-      dbList.append(item);
-    });
-    left.append(leftHead, dbList);
+  function bindTableInput() {
+    var connection = activeConnection();
+    if (!connection || connection.type !== "mysql") return;
+    var value = (tableInput.value || "").trim();
+    if (!value) { updateSelectors(); return; }
+    var exists = state.tables.some(function (t) { return t.name === value; });
+    if (exists) selectTable(value);
+    else { updateSelectors(); toast("请选择列表中的表", true); }
+  }
 
-    var right = node("div", "ddb-browse-col");
-    if (state.tableDetail) {
-      right.append(renderTableDetail());
-    } else {
-      var rightHead = node("div", "ddb-browse-head");
-      rightHead.append(node("span", "", state.selectedDb ? "表 · " + state.selectedDb : "表"));
-      right.append(rightHead);
-      var tableList = node("div", "ddb-tree");
-      if (!state.selectedDb) tableList.append(node("div", "ddb-tree-hint", "从左侧选择数据库"));
-      else if (state.tablesLoading) tableList.append(node("div", "ddb-tree-hint", "加载中…"));
-      else if (state.tablesError) tableList.append(node("div", "ddb-err-box", state.tablesError));
-      else if (!state.tables.length) tableList.append(node("div", "ddb-tree-hint", "无表"));
-      else state.tables.forEach(function (table) {
-        var item = node("button", "ddb-tree-item");
-        item.type = "button";
-        item.append(node("span", "ddb-tree-name", table.name));
-        item.append(node("span", "ddb-badge" + (table.kind === "view" ? " view" : ""), table.kind === "view" ? "视图" : "表"));
-        item.addEventListener("click", function () { selectTable(table); });
-        tableList.append(item);
-      });
-      right.append(tableList);
-    }
-    grid.append(left, right);
-    mysqlObjectsEl.append(grid);
+  function fillDatalist(datalist, values) {
+    datalist.textContent = "";
+    (values || []).forEach(function (value) {
+      var option = node("option");
+      option.value = value;
+      datalist.append(option);
+    });
+  }
+
+  function updateSelectors() {
+    if (!dbInput || !dbDatalist || !tableInput || !tableDatalist) return;
+    var connection = activeConnection();
+    if (!connection || connection.type !== "mysql") return;
+    var db = state.selectedDb || connection.database || "";
+    dbInput.value = db;
+    dbInput.placeholder = state.databasesLoading ? "加载数据库…" : "搜索 / 选择数据库";
+    fillDatalist(dbDatalist, state.databases);
+    tableInput.value = state.selectedTable || "";
+    tableInput.disabled = !state.selectedDb;
+    tableInput.placeholder = !state.selectedDb
+      ? "请先选择数据库"
+      : (state.tablesLoading ? "加载数据表…" : "搜索 / 选择表");
+    fillDatalist(tableDatalist, state.selectedDb ? state.tables.map(function (t) { return t.name; }) : []);
   }
 
   function build() {
@@ -994,37 +863,48 @@ function createWorkspace(onRequestClose, ctx) {
     var main = node("main", "ddb-main");
     var section = node("div", "ddb-section");
 
-    // MySQL 面板：对象浏览器 + SQL 查询（视图切换）
+    // MySQL 面板：顶部数据库/表搜索选择器 + 下方 SQL 查询
     mysqlPanel = node("div", "ddb-card");
     var mysqlHead = node("div", "ddb-card-head");
     var mysqlTitle = node("div", "ddb-card-title");
     mysqlTitle.append(node("h3", "", "MySQL"));
     mysqlDbLabel = node("span", "ddb-db-label", "");
     mysqlTitle.append(mysqlDbLabel);
-    var mysqlView = node("div", "ddb-view");
-    [["objects", "对象"], ["sql", "SQL"]].forEach(function (pair) {
-      var vb = node("button", pair[0] === state.mysqlView ? "active" : "", pair[1]);
-      vb.type = "button";
-      vb.addEventListener("click", function () { switchMysqlView(pair[0]); });
-      mysqlViewButtons[pair[0]] = vb;
-      mysqlView.append(vb);
-    });
-    mysqlHead.append(mysqlTitle, mysqlView);
+    mysqlHead.append(mysqlTitle);
 
-    mysqlObjectsView = node("div", "ddb-objects-view");
-    mysqlObjectsEl = node("div", "ddb-objects-body");
-    mysqlObjectsView.append(mysqlObjectsEl);
+    var selectors = node("div", "ddb-selectors");
+    var dbField = node("div", "ddb-selector");
+    dbField.append(node("label", "", "数据库"));
+    dbInput = node("input", "ddb-input ddb-search-input");
+    dbInput.type = "text";
+    dbInput.setAttribute("list", "ddb-db-list");
+    dbInput.placeholder = "搜索 / 选择数据库";
+    dbInput.autocomplete = "off";
+    dbInput.addEventListener("change", bindDatabaseInput);
+    dbDatalist = node("datalist");
+    dbDatalist.id = "ddb-db-list";
+    dbField.append(dbInput, dbDatalist);
+    var tableField = node("div", "ddb-selector");
+    tableField.append(node("label", "", "表"));
+    tableInput = node("input", "ddb-input ddb-search-input");
+    tableInput.type = "text";
+    tableInput.setAttribute("list", "ddb-table-list");
+    tableInput.placeholder = "请先选择数据库";
+    tableInput.autocomplete = "off";
+    tableInput.addEventListener("change", bindTableInput);
+    tableDatalist = node("datalist");
+    tableDatalist.id = "ddb-table-list";
+    tableField.append(tableInput, tableDatalist);
+    selectors.append(dbField, tableField);
 
-    mysqlSqlView = node("div", "ddb-sql-view ddb-hidden");
     sqlInput = textarea("SELECT * FROM your_table LIMIT 20");
     var mysqlActions = node("div", "ddb-query-actions");
-    mysqlActions.append(node("span", "ddb-hint", "支持 SELECT / INSERT / UPDATE 等单条语句，结果按配置截断"));
+    mysqlActions.append(node("span", "ddb-hint", "支持 SELECT / INSERT / UPDATE 等单条语句；未写 LIMIT 的查询会自动补上限"));
     var mysqlRun = button("执行", "primary", run);
     runButtons.push(mysqlRun);
     mysqlActions.append(mysqlRun);
-    mysqlSqlView.append(sqlInput, mysqlActions);
 
-    mysqlPanel.append(mysqlHead, mysqlObjectsView, mysqlSqlView);
+    mysqlPanel.append(mysqlHead, selectors, sqlInput, mysqlActions);
 
     // Redis 面板
     redisPanel = node("div", "ddb-card");
