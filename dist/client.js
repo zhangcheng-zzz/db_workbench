@@ -88,6 +88,7 @@ var CSS = [
   ".ddb-selector{display:grid;gap:5px;min-width:0}",
   ".ddb-selector label{color:var(--ddb-muted);font-size:12px}",
   ".ddb-search-input{min-height:32px}",
+  ".ddb-filter-input{min-height:30px;font-size:12.5px}",
   ".ddb-db-field{margin-bottom:10px}",
   ".ddb-sql-pane{min-width:0;display:flex;flex-direction:column;gap:8px}",
   "@container(max-width:470px){.ddb-selectors{grid-template-columns:1fr}}",
@@ -198,6 +199,7 @@ function createWorkspace(onRequestClose, ctx) {
   var dbInput = null;
   var dbDatalist = null;
   var tableListEl = null;
+  var tableSearch = null;
   var editorEls = {};
   var disposed = false;
 
@@ -219,6 +221,7 @@ function createWorkspace(onRequestClose, ctx) {
     tables: [],
     tablesLoading: false,
     tablesError: "",
+    tableFilter: "",
     tableDetail: null,
     resultPage: 1,
     resultPageSize: 100
@@ -677,6 +680,7 @@ function createWorkspace(onRequestClose, ctx) {
     state.tables = [];
     state.tablesLoading = false;
     state.tablesError = "";
+    state.tableFilter = "";
     state.selectedTable = "";
     state.tableDetail = null;
   }
@@ -722,6 +726,7 @@ function createWorkspace(onRequestClose, ctx) {
     state.selectedTable = "";
     state.tables = [];
     state.tablesError = "";
+    state.tableFilter = "";
     updateMysqlDbLabel();
     loadTables(connection, db);
     updateSelectors();
@@ -781,7 +786,10 @@ function createWorkspace(onRequestClose, ctx) {
     if (state.tablesLoading) { tableListEl.append(node("div", "ddb-tree-hint", "加载中…")); return; }
     if (state.tablesError) { tableListEl.append(node("div", "ddb-err-box", state.tablesError)); return; }
     if (!state.tables.length) { tableListEl.append(node("div", "ddb-tree-hint", "无表")); return; }
-    state.tables.forEach(function (table) {
+    var filter = (state.tableFilter || "").trim().toLowerCase();
+    var tables = filter ? state.tables.filter(function (t) { return t.name.toLowerCase().indexOf(filter) >= 0; }) : state.tables;
+    if (!tables.length) { tableListEl.append(node("div", "ddb-tree-hint", "无匹配表")); return; }
+    tables.forEach(function (table) {
       var item = node("button", "ddb-tree-item" + (table.name === state.selectedTable ? " active" : ""));
       item.type = "button";
       item.append(node("span", "ddb-tree-name", table.name));
@@ -800,6 +808,10 @@ function createWorkspace(onRequestClose, ctx) {
         dbInput.placeholder = state.databasesLoading ? "加载数据库…" : "搜索 / 选择数据库";
         if (dbDatalist) fillDatalist(dbDatalist, state.databases);
       }
+    }
+    if (tableSearch) {
+      tableSearch.value = state.tableFilter || "";
+      tableSearch.disabled = !state.selectedDb;
     }
     renderTableList();
   }
@@ -891,9 +903,18 @@ function createWorkspace(onRequestClose, ctx) {
 
     var browser = node("div", "ddb-browser");
     var tablesCol = node("div", "ddb-browse-col");
-    tablesCol.append(node("div", "ddb-browse-head", "表"));
+    var tablesHead = node("div", "ddb-browse-head");
+    tablesHead.append(node("span", "", "表"));
+    tableSearch = node("input", "ddb-input ddb-filter-input");
+    tableSearch.type = "text";
+    tableSearch.placeholder = "搜索表";
+    tableSearch.autocomplete = "off";
+    tableSearch.addEventListener("input", function () {
+      state.tableFilter = tableSearch.value || "";
+      renderTableList();
+    });
     tableListEl = node("div", "ddb-tree");
-    tablesCol.append(tableListEl);
+    tablesCol.append(tablesHead, tableSearch, tableListEl);
 
     var sqlCol = node("div", "ddb-sql-pane");
     sqlInput = textarea("SELECT * FROM your_table LIMIT 20");

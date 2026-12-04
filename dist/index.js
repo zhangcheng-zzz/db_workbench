@@ -388,6 +388,8 @@ function createService(options) {
     queryTimeoutMs: clampInteger(options.queryTimeoutMs, DEFAULTS.queryTimeoutMs, 1000, 120_000),
     connectTimeoutMs: clampInteger(options.connectTimeoutMs, DEFAULTS.connectTimeoutMs, 1000, 60_000)
   };
+  // 元数据（库/表/列）列表不应被结果的 maxRows 截断，否则对象列表会缺项。
+  const metaSettings = { ...settings, maxRows: 100_000 };
 
   const findConnection = (data, id) => {
     const connection = data.connections.find((item) => item.id === String(id));
@@ -452,7 +454,7 @@ function createService(options) {
     },
     async mysqlDatabases(payload = {}) {
       const connection = await loadMysqlConnection(payload.connectionId);
-      const result = await runMysqlQuery(connection, "SHOW DATABASES", settings);
+      const result = await runMysqlQuery(connection, "SHOW DATABASES", metaSettings);
       const databases = (result.rows || [])
         .map((row) => String(row.Database ?? Object.values(row)[0] ?? ""))
         .filter(Boolean);
@@ -463,7 +465,7 @@ function createService(options) {
       if (!database) throw new DbError("缺少数据库名", 422);
       const connection = await loadMysqlConnection(payload.connectionId);
       const sql = "SELECT TABLE_NAME AS name, TABLE_TYPE AS type, TABLE_ROWS AS rowEstimate, TABLE_COMMENT AS comment FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? ORDER BY TABLE_NAME";
-      const result = await runMysqlQuery(connection, sql, settings, [database]);
+      const result = await runMysqlQuery(connection, sql, metaSettings, [database]);
       const tables = (result.rows || []).map((row) => {
         const type = String(row.type ?? "");
         return {
@@ -482,7 +484,7 @@ function createService(options) {
       if (!database || !table) throw new DbError("缺少数据库名或表名", 422);
       const connection = await loadMysqlConnection(payload.connectionId);
       const sql = "SELECT COLUMN_NAME AS name, COLUMN_TYPE AS type, IS_NULLABLE AS nullable, COLUMN_KEY AS keyType, COLUMN_DEFAULT AS defaultValue, COLUMN_COMMENT AS comment FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? ORDER BY ORDINAL_POSITION";
-      const result = await runMysqlQuery(connection, sql, settings, [database, table]);
+      const result = await runMysqlQuery(connection, sql, metaSettings, [database, table]);
       const columns = (result.rows || []).map((row) => ({
         name: String(row.name ?? ""),
         type: String(row.type ?? ""),
