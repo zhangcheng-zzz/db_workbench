@@ -88,6 +88,8 @@ var CSS = [
   ".ddb-selector{display:grid;gap:5px;min-width:0}",
   ".ddb-selector label{color:var(--ddb-muted);font-size:12px}",
   ".ddb-search-input{min-height:32px}",
+  ".ddb-db-field{margin-bottom:10px}",
+  ".ddb-sql-pane{min-width:0;display:flex;flex-direction:column;gap:8px}",
   "@container(max-width:470px){.ddb-selectors{grid-template-columns:1fr}}",
   ".ddb-pager{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:10px}",
   ".ddb-pager-left,.ddb-pager-right{display:flex;align-items:center;gap:8px;flex-wrap:wrap}",
@@ -195,8 +197,7 @@ function createWorkspace(onRequestClose, ctx) {
   var mysqlDbLabel = null;
   var dbInput = null;
   var dbDatalist = null;
-  var tableInput = null;
-  var tableDatalist = null;
+  var tableListEl = null;
   var editorEls = {};
   var disposed = false;
 
@@ -764,16 +765,6 @@ function createWorkspace(onRequestClose, ctx) {
     else { updateSelectors(); toast("请选择列表中的数据库", true); }
   }
 
-  function bindTableInput() {
-    var connection = activeConnection();
-    if (!connection || connection.type !== "mysql") return;
-    var value = (tableInput.value || "").trim();
-    if (!value) { updateSelectors(); return; }
-    var exists = state.tables.some(function (t) { return t.name === value; });
-    if (exists) selectTable(value);
-    else { updateSelectors(); toast("请选择列表中的表", true); }
-  }
-
   function fillDatalist(datalist, values) {
     datalist.textContent = "";
     (values || []).forEach(function (value) {
@@ -783,20 +774,34 @@ function createWorkspace(onRequestClose, ctx) {
     });
   }
 
+  function renderTableList() {
+    if (!tableListEl) return;
+    tableListEl.textContent = "";
+    if (!state.selectedDb) { tableListEl.append(node("div", "ddb-tree-hint", "请先选择数据库")); return; }
+    if (state.tablesLoading) { tableListEl.append(node("div", "ddb-tree-hint", "加载中…")); return; }
+    if (state.tablesError) { tableListEl.append(node("div", "ddb-err-box", state.tablesError)); return; }
+    if (!state.tables.length) { tableListEl.append(node("div", "ddb-tree-hint", "无表")); return; }
+    state.tables.forEach(function (table) {
+      var item = node("button", "ddb-tree-item" + (table.name === state.selectedTable ? " active" : ""));
+      item.type = "button";
+      item.append(node("span", "ddb-tree-name", table.name));
+      item.append(node("span", "ddb-badge" + (table.kind === "view" ? " view" : ""), table.kind === "view" ? "视图" : "表"));
+      item.addEventListener("click", function () { selectTable(table.name); });
+      tableListEl.append(item);
+    });
+  }
+
   function updateSelectors() {
-    if (!dbInput || !dbDatalist || !tableInput || !tableDatalist) return;
-    var connection = activeConnection();
-    if (!connection || connection.type !== "mysql") return;
-    var db = state.selectedDb || connection.database || "";
-    dbInput.value = db;
-    dbInput.placeholder = state.databasesLoading ? "加载数据库…" : "搜索 / 选择数据库";
-    fillDatalist(dbDatalist, state.databases);
-    tableInput.value = state.selectedTable || "";
-    tableInput.disabled = !state.selectedDb;
-    tableInput.placeholder = !state.selectedDb
-      ? "请先选择数据库"
-      : (state.tablesLoading ? "加载数据表…" : "搜索 / 选择表");
-    fillDatalist(tableDatalist, state.selectedDb ? state.tables.map(function (t) { return t.name; }) : []);
+    if (dbInput) {
+      var connection = activeConnection();
+      if (connection && connection.type === "mysql") {
+        var db = state.selectedDb || connection.database || "";
+        dbInput.value = db;
+        dbInput.placeholder = state.databasesLoading ? "加载数据库…" : "搜索 / 选择数据库";
+        if (dbDatalist) fillDatalist(dbDatalist, state.databases);
+      }
+    }
+    renderTableList();
   }
 
   function build() {
@@ -863,7 +868,7 @@ function createWorkspace(onRequestClose, ctx) {
     var main = node("main", "ddb-main");
     var section = node("div", "ddb-section");
 
-    // MySQL 面板：顶部数据库/表搜索选择器 + 下方 SQL 查询
+    // MySQL 面板：顶部数据库下拉（可搜索）+ 左侧表列表 + 右侧 SQL
     mysqlPanel = node("div", "ddb-card");
     var mysqlHead = node("div", "ddb-card-head");
     var mysqlTitle = node("div", "ddb-card-title");
@@ -872,8 +877,7 @@ function createWorkspace(onRequestClose, ctx) {
     mysqlTitle.append(mysqlDbLabel);
     mysqlHead.append(mysqlTitle);
 
-    var selectors = node("div", "ddb-selectors");
-    var dbField = node("div", "ddb-selector");
+    var dbField = node("div", "ddb-selector ddb-db-field");
     dbField.append(node("label", "", "数据库"));
     dbInput = node("input", "ddb-input ddb-search-input");
     dbInput.type = "text";
@@ -884,27 +888,24 @@ function createWorkspace(onRequestClose, ctx) {
     dbDatalist = node("datalist");
     dbDatalist.id = "ddb-db-list";
     dbField.append(dbInput, dbDatalist);
-    var tableField = node("div", "ddb-selector");
-    tableField.append(node("label", "", "表"));
-    tableInput = node("input", "ddb-input ddb-search-input");
-    tableInput.type = "text";
-    tableInput.setAttribute("list", "ddb-table-list");
-    tableInput.placeholder = "请先选择数据库";
-    tableInput.autocomplete = "off";
-    tableInput.addEventListener("change", bindTableInput);
-    tableDatalist = node("datalist");
-    tableDatalist.id = "ddb-table-list";
-    tableField.append(tableInput, tableDatalist);
-    selectors.append(dbField, tableField);
 
+    var browser = node("div", "ddb-browser");
+    var tablesCol = node("div", "ddb-browse-col");
+    tablesCol.append(node("div", "ddb-browse-head", "表"));
+    tableListEl = node("div", "ddb-tree");
+    tablesCol.append(tableListEl);
+
+    var sqlCol = node("div", "ddb-sql-pane");
     sqlInput = textarea("SELECT * FROM your_table LIMIT 20");
     var mysqlActions = node("div", "ddb-query-actions");
-    mysqlActions.append(node("span", "ddb-hint", "支持 SELECT / INSERT / UPDATE 等单条语句；未写 LIMIT 的查询会自动补上限"));
+    mysqlActions.append(node("span", "ddb-hint", "支持 SELECT / INSERT / UPDATE 等单条语句；未写 LIMIT 会自动补上限"));
     var mysqlRun = button("执行", "primary", run);
     runButtons.push(mysqlRun);
     mysqlActions.append(mysqlRun);
+    sqlCol.append(sqlInput, mysqlActions);
 
-    mysqlPanel.append(mysqlHead, selectors, sqlInput, mysqlActions);
+    browser.append(tablesCol, sqlCol);
+    mysqlPanel.append(mysqlHead, dbField, browser);
 
     // Redis 面板
     redisPanel = node("div", "ddb-card");
