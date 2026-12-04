@@ -105,6 +105,9 @@ var CSS = [
   ".ddb-pager{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:10px}",
   ".ddb-pager-left,.ddb-pager-right{display:flex;align-items:center;gap:8px;flex-wrap:wrap}",
   ".ddb-pager-info{color:var(--ddb-muted);font-size:12px}",
+  ".ddb-result-toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px;flex-wrap:wrap}",
+  ".ddb-check-col{width:34px;text-align:center}",
+  ".ddb-check-col input{width:15px;height:15px;margin:0;accent-color:var(--ddb-brand-solid);cursor:pointer;vertical-align:middle}",
   ".ddb-page-size{width:auto;min-height:30px;padding:3px 26px 3px 8px;font-size:12px;background:var(--ddb-field)}",
   ".ddb-card-title{display:flex;align-items:center;gap:6px;min-width:0;flex:1}",
   ".ddb-db-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ddb-muted);font-size:12px;font-weight:500}",
@@ -194,8 +197,8 @@ function createWorkspace(onRequestClose, options) {
   var allowExpand = options.allowExpand !== false;
   var initialActiveId = options.initialActiveId || "";
   var overlayEl = null;
-  var overlayWorkspace = null;
   var overlayKeyHandler = null;
+  var mountContainer = null;
   var root = null;
   var drawer = null;
   var toastWrap = null;
@@ -240,7 +243,9 @@ function createWorkspace(onRequestClose, options) {
     tableFilter: "",
     tableDetail: null,
     resultPage: 1,
-    resultPageSize: 100
+    resultPageSize: 100,
+    lastSql: "",
+    resultSelection: null
   };
 
   function toast(message, isError) {
@@ -323,8 +328,21 @@ function createWorkspace(onRequestClose, options) {
         if (!total) {
           resultBody.append(node("div", "ddb-empty", "查询成功，但没有返回数据行"));
         } else {
-          resultBody.append(buildResultTable(columns, pageRows));
+          if (!state.resultSelection) state.resultSelection = new Set();
+          var selBar = node("div", "ddb-result-toolbar");
+          var selCount = node("span", "ddb-pager-info", "已选 0 行");
+          var copyBtn = button("复制为 INSERT SQL", "ddb-btn-sm", copySelectedAsInsert);
+          copyBtn.disabled = true;
+          selBar.append(selCount, copyBtn);
+          var updateSel = function () {
+            var n = state.resultSelection ? state.resultSelection.size : 0;
+            selCount.textContent = "已选 " + n + " 行";
+            copyBtn.disabled = n === 0;
+          };
+          resultBody.append(selBar);
+          resultBody.append(buildSelectableResultTable(columns, pageRows, start, updateSel));
           resultBody.append(buildResultPager(total, page, totalPages, pageSize));
+          updateSel();
         }
       } else {
         resultMeta.append(document.createTextNode("MySQL · 语句执行成功 · 耗时 " + shortMs(data.durationMs)));
@@ -360,6 +378,148 @@ function createWorkspace(onRequestClose, options) {
     right.append(prev, next);
     bar.append(left, right);
     return bar;
+  }
+
+  function buildSelectableResultTable(columns, pageRows, pageOffset, onSelectionChange) {
+    var wrap = node("div", "ddb-table-wrap");
+    var table = node("table", "ddb-table ddb-table-selectable");
+    var thead = node("thead");
+    var headRow = node("tr");
+    var thCheck = node("th", "ddb-check-col");
+    var selectAll = node("input");
+    selectAll.type = "checkbox";
+    selectAll.title = "全选本页";
+    thCheck.append(selectAll);
+    headRow.append(thCheck);
+    columns.forEach(function (column) { headRow.append(node("th", "", column)); });
+    thead.append(headRow);
+    table.append(thead);
+    var tbody = node("tbody");
+    var rowBoxes = [];
+    var pageIndices = [];
+    pageRows.forEach(function (row, index) {
+      var gi = pageOffset + index;
+      pageIndices.push(gi);
+      var tr = node("tr");
+      var tdCheck = node("td", "ddb-check-col");
+      var box = node("input");
+      box.type = "checkbox";
+      box.checked = state.resultSelection.has(gi);
+      box.addEventListener("change", function () {
+        if (box.checked) state.resultSelection.add(gi); else state.resultSelection.delete(gi);
+        syncHeader();
+        onSelectionChange();
+      });
+      tdCheck.append(box);
+      tr.append(tdCheck);
+      rowBoxes.push({ box: box, gi: gi });
+      columns.forEach(function (column) {
+        var cell = node("td");
+        var value = row ? row[column] : null;
+        if (value === null || value === undefined) cell.append(node("span", "ddb-null", "NULL"));
+        else if (typeof value === "object") cell.append(node("span", "ddb-json", JSON.stringify(value)));
+        else cell.textContent = renderCellValue(value);
+        tr.append(cell);
+      });
+      tbody.append(tr);
+    });
+    table.append(tbody);
+    wrap.append(table);
+
+    function selectedOnPage() {
+      var n = 0;
+      pageIndices.forEach(function (gi) { if (state.resultSelection.has(gi)) n += 1; });
+      return n;
+    }
+    function syncHeader() {
+      var n = selectedOnPage();
+      selectAll.checked = pageIndices.length > 0 && n === pageIndices.length;
+      selectAll.indeterminate = n > 0 && n < pageIndices.length;
+    }
+    selectAll.addEventListener("change", function () {
+      var checked = selectAll.checked;
+      pageIndices.forEach(function (gi) { if (checked) state.resultSelection.add(gi); else state.resultSelection.delete(gi); });
+      rowBoxes.forEach(function (rb) { rb.box.checked = state.resultSelection.has(rb.gi); });
+      syncHeader();
+      onSelectionChange();
+    });
+    syncHeader();
+    return wrap;
+  }
+
+  function inferTableName(sql) {
+    var match = String(sql || "").match(/\bfrom\s+`?([A-Za-z0-9_$.]+)`?/i);
+    if (!match) return "";
+    var parts = match[1].split(".");
+    return parts[parts.length - 1].replace(/`/g, "");
+  }
+
+  function quoteIdent(name) {
+    return "`" + String(name).replace(/`/g, "``") + "`";
+  }
+
+  function sqlLiteral(value) {
+    if (value === null || value === undefined) return "NULL";
+    if (typeof value === "number" && Number.isFinite(value)) return String(value);
+    if (typeof value === "boolean") return value ? "1" : "0";
+    if (typeof value === "object") value = JSON.stringify(value);
+    return "'" + String(value).replace(/\\/g, "\\\\").replace(/'/g, "''") + "'";
+  }
+
+  function buildInsertSql() {
+    var result = state.result;
+    if (!result || !result.ok || !result.data || result.data.kind !== "rows") return "";
+    if (!state.resultSelection || !state.resultSelection.size) return "";
+    var data = result.data;
+    var columns = data.columns || [];
+    var rows = data.rows || [];
+    if (!columns.length) return "";
+    var selected = [];
+    state.resultSelection.forEach(function (gi) { if (gi >= 0 && gi < rows.length) selected.push(gi); });
+    selected.sort(function (a, b) { return a - b; });
+    if (!selected.length) return "";
+    var connection = activeConnection();
+    var db = state.selectedDb || (connection && connection.database) || "";
+    var table = inferTableName(state.lastSql) || "your_table";
+    var target = (db ? quoteIdent(db) + "." : "") + quoteIdent(table);
+    var head = "INSERT INTO " + target + " (" + columns.map(quoteIdent).join(", ") + ") VALUES";
+    var values = selected.map(function (gi) {
+      var row = rows[gi] || {};
+      return "  (" + columns.map(function (column) { return sqlLiteral(row[column]); }).join(", ") + ")";
+    });
+    return head + "\n" + values.join(",\n") + ";";
+  }
+
+  function copyToClipboard(text) {
+    try {
+      if (typeof navigator !== "undefined" && navigator.clipboard && navigator.clipboard.writeText) {
+        return navigator.clipboard.writeText(text);
+      }
+    } catch (error) { /* 回退到 execCommand */ }
+    return new Promise(function (resolve, reject) {
+      try {
+        var area = document.createElement("textarea");
+        area.value = text;
+        area.style.position = "fixed";
+        area.style.opacity = "0";
+        document.body.append(area);
+        area.select();
+        var ok = document.execCommand && document.execCommand("copy");
+        area.remove();
+        if (ok) resolve(); else reject(new Error("copy failed"));
+      } catch (error) { reject(error); }
+    });
+  }
+
+  function copySelectedAsInsert() {
+    var sql = buildInsertSql();
+    if (!sql) { toast("未选择数据行", true); return; }
+    var count = state.resultSelection ? state.resultSelection.size : 0;
+    copyToClipboard(sql).then(function () {
+      toast("已复制 " + count + " 行 INSERT SQL");
+    }).catch(function () {
+      toast("复制失败", true);
+    });
   }
 
   // ---- 连接栏 ----
@@ -427,6 +587,7 @@ function createWorkspace(onRequestClose, options) {
       if (!sql) { toast("请输入 SQL", true); return; }
       method = "mysql.query";
       var targetDb = state.selectedDb || connection.database || "";
+      state.lastSql = sql;
       args = { connectionId: connection.id, sql: sql, database: targetDb };
     } else {
       var command = (redisInput.value || "").trim();
@@ -440,6 +601,7 @@ function createWorkspace(onRequestClose, options) {
     rpc(method, args).then(function (data) {
       state.result = { ok: true, type: connection.type, data: data };
       state.resultPage = 1;
+      state.resultSelection = new Set();
       renderResult();
     }).catch(function (error) {
       state.result = { ok: false, type: connection.type, error: error instanceof Error ? error.message : String(error) };
@@ -986,7 +1148,7 @@ function createWorkspace(onRequestClose, options) {
   }
 
   function openLarge() {
-    if (overlayEl) return;
+    if (overlayEl || !root) return;
     overlayEl = node("div", "ddb-overlay");
     var bar = node("div", "ddb-overlay-head");
     bar.append(node("div", "ddb-overlay-title", "数据库工作台 · 大屏"));
@@ -994,21 +1156,22 @@ function createWorkspace(onRequestClose, options) {
     var bodyEl = node("div", "ddb-overlay-body");
     overlayEl.append(bar, bodyEl);
     document.body.append(overlayEl);
-    overlayWorkspace = createWorkspace(closeLarge, { allowExpand: false, initialActiveId: state.activeId });
-    overlayWorkspace.mount(bodyEl);
+    // 移动同一个工作台 DOM 到大屏，保留查询、结果与库表选择等全部状态
+    bodyEl.append(root);
     overlayKeyHandler = function (event) { if (event.key === "Escape") closeLarge(); };
     document.addEventListener("keydown", overlayKeyHandler);
   }
 
   function closeLarge() {
     if (overlayKeyHandler) { document.removeEventListener("keydown", overlayKeyHandler); overlayKeyHandler = null; }
-    if (overlayWorkspace) { overlayWorkspace.dispose(); overlayWorkspace = null; }
+    if (root && mountContainer && root.parentNode !== mountContainer) mountContainer.append(root);
     if (overlayEl) { overlayEl.remove(); overlayEl = null; }
   }
 
   function mount(container) {
+    mountContainer = container || document.body;
     build();
-    (container || document.body).append(root);
+    mountContainer.append(root);
     renderAll();
     loadConnections();
   }
